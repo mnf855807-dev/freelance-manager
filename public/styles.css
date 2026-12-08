@@ -366,3 +366,45 @@ main { max-width: 1540px; margin: 0 auto; padding: 34px var(--page-padding) 42px
 [data-theme="dark"] .alert-days {
   color: #ffb5bd;
 }
+.picker {
+  position: relative;
+}
+
+.picker-list {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  margin-top: 4px;
+  z-index: 20;
+  max-height: 240px;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+.picker-list[hidden] {
+  display: none;
+}
+
+.picker-item {
+  padding: 10px 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.picker-item:hover {
+  background: var(--surface-soft);
+}
+
+.picker-item small {
+  display: block;
+  color: var(--text-muted);
+}
+
+.picker-empty {
+  padding: 10px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}

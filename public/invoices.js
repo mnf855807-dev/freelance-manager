@@ -19,11 +19,23 @@ import {
 const text = {
   en: {
     over: (remaining) => "This is more than the project price. Only " + remaining + " remaining on this project.",
-    full: "This project is already fully invoiced."
+    full: "This project is already fully invoiced.",
+    search: "Search by project or client...",
+    pickProject: "Choose a project from the list.",
+    remaining: "Remaining",
+    noProjectMatch: "No matching projects",
+    method: "Payment method",
+    methods: { "Cash": "Cash", "Bank transfer": "Bank transfer", "Card": "Card", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "Other" }
   },
   ar: {
     over: (remaining) => "هذا المبلغ يتجاوز سعر المشروع. المتبقي على هذا المشروع " + remaining + " فقط.",
-    full: "تمت فوترة هذا المشروع بالكامل."
+    full: "تمت فوترة هذا المشروع بالكامل.",
+    search: "ابحث باسم المشروع أو العميل...",
+    pickProject: "اختر مشروعاً من القائمة.",
+    remaining: "المتبقي",
+    noProjectMatch: "لا توجد مشاريع مطابقة",
+    method: "طريقة الدفع",
+    methods: { "Cash": "نقداً", "Bank transfer": "تحويل بنكي", "Card": "بطاقة", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "أخرى" }
   }
 };
 const L = text[lang];
@@ -123,7 +135,7 @@ function showPage() {
     const isPaid = inv.status === "Paid";
     const clientName = project ? project.clientName : "";
     const projectTitle = project ? project.title : inv.projectTitle;
-    const searchText = (projectTitle + " " + clientName + " INV-" + inv.id.slice(0, 4) + " " + inv.status + " " + inv.dueDate + " " + inv.amount).toLowerCase();
+    const searchText = (projectTitle + " " + clientName + " INV-" + inv.id.slice(0, 4) + " " + inv.status + " " + inv.dueDate + " " + inv.amount + " " + (inv.method || "") + " " + (L.methods[inv.method] || "")).toLowerCase();
     return `
       <tr id="invoice-${inv.id}" data-text="${escapeHtml(searchText)}" data-status="${escapeHtml(inv.status)}" data-date="${escapeHtml(inv.dueDate || "")}">
         <td>
@@ -138,7 +150,7 @@ function showPage() {
         <td>${escapeHtml(project ? project.clientName : "—")}</td>
         <td class="amount">${moneyText(inv.amount)}</td>
         <td>${dateText(inv.dueDate)}</td>
-        <td>${badge(inv.status)}</td>
+        <td>${badge(inv.status)}${inv.method ? `<div class="row-main"><small>${escapeHtml(L.methods[inv.method] || inv.method)}</small></div>` : ""}</td>
         <td>
           <div class="actions">
             <button class="button ghost small" data-action="pdf" data-id="${inv.id}">${t("pdf")}</button>
@@ -210,7 +222,12 @@ function showPage() {
         <h2>${editing ? t("editInvoice") : t("addInvoice")}</h2>
         <p>${t("addInvoiceSub")}</p>
         <form class="form-grid" id="invoiceForm">
-          ${selectField("project", "projectId", projectOptions, "selectProject")}
+          <div class="field picker">
+            <label for="projectPicker">${t("project")}</label>
+            <input id="projectPicker" type="text" autocomplete="off" placeholder="${escapeHtml(L.search)}">
+            <input id="projectId" name="projectId" type="hidden">
+            <div class="picker-list" id="projectResults" hidden></div>
+          </div>
           ${field("amountSar", "amount", "number", "0.00", 'required min="0" step="0.01"')}
           ${field("dueDate", "dueDate", "date", "", "required")}
           <div class="field">
@@ -220,7 +237,12 @@ function showPage() {
               <option value="Paid">${t("paid")}</option>
             </select>
           </div>
-          ${noProjects ? `<div class="form-note">${t("needProject")}</div>` : ""}
+          <div class="field">
+            <label for="invoiceMethod">${L.method}</label>
+            <select id="invoiceMethod" name="method">
+              ${Object.keys(L.methods).map((key) => `<option value="${key}">${L.methods[key]}</option>`).join("")}
+            </select>
+          </div>
           <div class="form-note error" id="invoiceError" hidden></div>
           <button class="button primary" type="submit" ${noProjects ? "disabled" : ""}>${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : t("saveInvoice")}</button>
           ${editing ? `<button class="button" type="button" id="cancelEdit">${t("cancel")}</button>` : ""}
@@ -230,6 +252,7 @@ function showPage() {
   `;
 
   $("#invoiceForm").onsubmit = saveInvoice;
+  setupProjectPicker();
 
 
   if (highlightId) {
@@ -253,10 +276,13 @@ function showPage() {
   };
 
   if (editing) {
+    const editedProject = projects.find((p) => p.id === editing.projectId);
     $("#projectId").value = editing.projectId;
+    $("#projectPicker").value = editedProject ? editedProject.title + " (" + editedProject.clientName + ")" : editing.projectTitle;
     $("#amount").value = editing.amount;
     $("#dueDate").value = editing.dueDate;
     $("#invoiceStatus").value = editing.status;
+    $("#invoiceMethod").value = editing.method || "Cash";
     $("#cancelEdit").onclick = () => {
       editingId = null;
       showPage();
@@ -306,6 +332,14 @@ async function saveInvoice(event) {
   if (!form.reportValidity()) return;
 
   const values = Object.fromEntries(new FormData(form));
+
+  if (!values.projectId) {
+    const box = $("#invoiceError");
+    box.textContent = L.pickProject;
+    box.hidden = false;
+    return;
+  }
+
   const project = projects.find((p) => p.id === values.projectId);
   const amount = Number(values.amount);
 
@@ -322,7 +356,8 @@ async function saveInvoice(event) {
     projectTitle: project.title + " (" + project.clientName + ")",
     amount: amount,
     dueDate: values.dueDate,
-    status: values.status
+    status: values.status,
+    method: values.method
   };
 
   if (editingId) {
@@ -447,6 +482,18 @@ function downloadPdf(inv) {
   pdf.setDrawColor(229, 231, 235);
   pdf.line(20, 162, 190, 162);
 
+  // Payment method
+  if (inv.method) {
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(10);
+    pdf.setTextColor(...gray);
+    pdf.text("Payment method", 20, 174);
+    pdf.setFont("helvetica", "bold");
+    pdf.setTextColor(...dark);
+    pdf.text(inv.method, 20, 181);
+    pdf.setFont("helvetica", "normal");
+  }
+
   // Totals
   pdf.setFontSize(10);
   pdf.setTextColor(...gray);
@@ -486,4 +533,50 @@ function downloadPdf(inv) {
   pdf.text(businessName, 105, 286, { align: "center" });
 
   pdf.save(invoiceNo + ".pdf");
+}
+function setupProjectPicker() {
+  const input = $("#projectPicker");
+  const hidden = $("#projectId");
+  const list = $("#projectResults");
+
+  function showResults() {
+    const text = input.value.trim().toLowerCase();
+    const found = projects
+      .filter((p) => (p.title + " " + p.clientName).toLowerCase().includes(text))
+      .slice(0, 8);
+
+    list.innerHTML = found.length
+      ? found.map((p) => `
+          <div class="picker-item" data-id="${p.id}">
+            <strong>${escapeHtml(p.title)}</strong>
+            <small>${escapeHtml(p.clientName)} · ${L.remaining} ${moneyText(remainingFor(p.id, editingId))}</small>
+          </div>
+        `).join("")
+      : `<div class="picker-empty">${L.noProjectMatch}</div>`;
+
+    list.hidden = false;
+  }
+
+  input.oninput = () => {
+    hidden.value = "";
+    showResults();
+  };
+
+  input.onfocus = showResults;
+
+  input.onblur = () => {
+    list.hidden = true;
+  };
+
+  list.onmousedown = (event) => {
+    event.preventDefault();
+    const item = event.target.closest(".picker-item");
+    if (!item) return;
+
+    const project = projects.find((p) => p.id === item.dataset.id);
+    hidden.value = project.id;
+    input.value = project.title + " (" + project.clientName + ")";
+    list.hidden = true;
+    $("#invoiceError").hidden = true;
+  };
 }
