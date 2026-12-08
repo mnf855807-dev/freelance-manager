@@ -339,3 +339,12 @@ export function setActive(page) {
   $("#mobileOverlay").classList.remove("open");
   window.scrollTo(0, 0);
 }
+export function progressOf(project) {
+  if (typeof project.progress === "number") return project.progress;
+  return project.status === "Done" ? 100 : 0;
+}
+
+export function progressBar(project) {
+  const value = progressOf(project);
+  return `<div class="progress-row"><div class="progress"><span style="width:${value}%"></span></div><small>${value}%</small></div>`;
+}

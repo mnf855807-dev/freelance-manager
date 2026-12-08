@@ -15,6 +15,8 @@ import {
   empty, heading, field, selectField, startShell, showToast
 } from "./shell.js";
 
+import { progressBar, progressOf } from "./shell.js";
+
 const text = {
   en: {
     searchProjects: "Search projects...",
@@ -24,7 +26,8 @@ const text = {
     from: "Deadline from",
     to: "Deadline to",
     noMatch: "No matching projects",
-    noMatchText: "Try a different search or filter."
+    noMatchText: "Try a different search or filter.",
+    progress: "Completion (%)"
   },
   ar: {
     searchProjects: "ابحث عن المشاريع...",
@@ -34,7 +37,8 @@ const text = {
     from: "الموعد من",
     to: "الموعد إلى",
     noMatch: "لا توجد مشاريع مطابقة",
-    noMatchText: "جرّب بحثاً أو فلتراً آخر."
+    noMatchText: "جرّب بحثاً أو فلتراً آخر.",
+    progress: "نسبة الإنجاز (%)"
   }
 };
 const L = text[lang];
@@ -108,7 +112,10 @@ function showPage() {
         <td>
           <div class="table-project">
             <span class="project-symbol ${i % 3 === 1 ? "blue" : i % 3 === 2 ? "amber" : ""}">${icon("link", 15)}</span>
-            <strong>${escapeHtml(p.title)}</strong>
+            <div>
+              <strong>${escapeHtml(p.title)}</strong>
+              ${progressBar(p)}
+            </div>
           </div>
         </td>
         <td>${escapeHtml(p.clientName)}</td>
@@ -207,7 +214,7 @@ function showPage() {
               <option value="Done">${t("done")}</option>
             </select>
           </div>
-          ${noClients ? `<div class="form-note">${t("needClient")}</div>` : ""}
+          ${field(L.progress, "progress", "number", "0", 'min="0" max="100" step="1" value="0"')}
           <button class="button primary" type="submit" ${noClients ? "disabled" : ""}>${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : t("saveProject")}</button>
           ${editing ? `<button class="button" type="button" id="cancelEdit">${t("cancel")}</button>` : ""}
         </form>
@@ -231,12 +238,14 @@ function showPage() {
     $("#price").value = editing.price;
     $("#deadline").value = editing.deadline;
     $("#projectStatus").value = editing.status;
+    $("#progress").value = progressOf(editing);
     $("#cancelEdit").onclick = () => {
       editingId = null;
       showPage();
     };
   }
 
+  $("#projectForm").onsubmit = saveProject;
   if (hasProjects) {
     ["projectSearch", "statusFilter", "paymentFilter", "fromDate", "toDate"].forEach((id) => {
       $("#" + id).oninput = filterProjects;
@@ -304,20 +313,25 @@ async function saveProject(event) {
     title: values.title.trim(),
     price: Number(values.price),
     deadline: values.deadline,
-    status: values.status
+    status: values.status,
+    progress: values.status === "Done" ? 100 : Math.min(100, Math.max(0, Number(values.progress) || 0))
   };
 
-  if (editingId) {
-    await updateProject(editingId, data);
-    editingId = null;
-    await loadProjects();
-    showToast(t("updated"));
-    return;
-  }
+  try {
+    if (editingId) {
+      await updateProject(editingId, data);
+      editingId = null;
+      await loadProjects();
+      showToast(t("updated"));
+      return;
+    }
 
-  await addDoc(collection(db, "projects"), { ...data, userId: currentUser.uid });
-  await loadProjects();
-  showToast(t("addedProject"));
+    await addDoc(collection(db, "projects"), { ...data, userId: currentUser.uid });
+    await loadProjects();
+    showToast(t("addedProject"));
+  } catch (error) {
+    showToast(error.message);
+  }
 }
 
 async function updateProject(id, data) {

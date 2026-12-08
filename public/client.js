@@ -3,6 +3,8 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/f
 import { collection, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { $, t, lang, icon, escapeHtml, number, money, moneyText, dateText, badge, startShell } from "./shell.js";
 
+import { progressBar } from "./shell.js";
+
 const text = {
   en: {
     projectsCount: "Projects",
@@ -118,7 +120,10 @@ function showClient(client, projects, invoices) {
         <td>
           <div class="table-project">
             <span class="project-symbol ${i % 3 === 1 ? "blue" : i % 3 === 2 ? "amber" : ""}">${icon("link", 15)}</span>
-            <strong>${escapeHtml(p.title)}</strong>
+            <div>
+              <strong>${escapeHtml(p.title)}</strong>
+              ${progressBar(p)}
+            </div>
           </div>
         </td>
         <td class="amount">${moneyText(p.price)}</td>
