@@ -1,5 +1,4 @@
-import { auth, db } from "./firebase-config.js";
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { db } from "./firebase-config.js";
 import {
   collection,
   addDoc,
@@ -11,11 +10,9 @@ import {
   where
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
-  $, t, lang, icon, escapeHtml, number, moneyText, dateText, badge,
-  empty, heading, field, selectField, startShell, showToast
+  $, t, lang, icon, escapeHtml, number, moneyText, dateText, badge, empty,
+  heading, field, selectField, showToast, progressBar, progressOf, totalOf, extrasOf
 } from "./shell.js";
-
-import { progressBar, progressOf } from "./shell.js";
 
 const text = {
   en: {
@@ -27,7 +24,15 @@ const text = {
     to: "Deadline to",
     noMatch: "No matching projects",
     noMatchText: "Try a different search or filter.",
-    progress: "Completion (%)"
+    progress: "Completion (%)",
+    extras: "Extra costs",
+    extraDescription: "Description",
+    extraPlaceholder: "e.g. Extra page",
+    extraAmount: "Amount (SAR)",
+    addExtra: "Add extra cost",
+    noExtras: "No extra costs yet.",
+    extraTotal: "Total with extras",
+    extrasLabel: "extras"
   },
   ar: {
     searchProjects: "ابحث عن المشاريع...",
@@ -38,7 +43,15 @@ const text = {
     to: "الموعد إلى",
     noMatch: "لا توجد مشاريع مطابقة",
     noMatchText: "جرّب بحثاً أو فلتراً آخر.",
-    progress: "نسبة الإنجاز (%)"
+    progress: "نسبة الإنجاز (%)",
+    extras: "تكاليف إضافية",
+    extraDescription: "الوصف",
+    extraPlaceholder: "مثال: صفحة إضافية",
+    extraAmount: "المبلغ (ر.س)",
+    addExtra: "إضافة تكلفة",
+    noExtras: "لا توجد تكاليف إضافية بعد.",
+    extraTotal: "الإجمالي مع التكاليف الإضافية",
+    extrasLabel: "إضافية"
   }
 };
 const L = text[lang];
@@ -51,9 +64,9 @@ let editingId = null;
 let highlightId = null;
 
 export async function show(user, projectId) {
-  highlightId = projectId || null;
   currentUser = user;
   editingId = null;
+  highlightId = projectId || null;
 
   const [clientSnap, invoiceSnap, projectSnap] = await Promise.all([
     getDocs(query(collection(db, "clients"), where("userId", "==", user.uid))),
@@ -87,7 +100,7 @@ function paymentOf(project) {
   const list = invoices.filter((i) => i.projectId === project.id);
   if (list.length === 0) return "none";
   const paid = paidOf(project);
-  if (paid >= Number(project.price)) return "Paid";
+  if (paid >= totalOf(project)) return "Paid";
   return paid > 0 ? "Partial" : "Unpaid";
 }
 
@@ -96,16 +109,18 @@ const partialLabel = lang === "ar" ? "جزئي" : "Partial";
 function paymentCell(project, payment) {
   if (payment === "none") return "—";
   const label = payment === "Partial" ? `<span class="badge partial">${partialLabel}</span>` : badge(payment);
-  return label + `<div class="row-main"><small>${moneyText(paidOf(project))} / ${moneyText(project.price)}</small></div>`;
+  return label + `<div class="row-main"><small>${moneyText(paidOf(project))} / ${moneyText(totalOf(project))}</small></div>`;
 }
 
 function showPage() {
   if (!location.hash.startsWith("#projects")) return;
+
   const editing = projects.find((p) => p.id === editingId);
 
   const rows = projects.map((p, i) => {
     const payment = paymentOf(p);
     const searchText = (p.title + " " + p.clientName + " " + p.status + " " + p.deadline).toLowerCase();
+    const extras = extrasOf(p);
 
     return `
       <tr id="project-${p.id}" data-text="${escapeHtml(searchText)}" data-status="${escapeHtml(p.status)}" data-payment="${payment}" data-date="${escapeHtml(p.deadline || "")}">
@@ -119,7 +134,7 @@ function showPage() {
           </div>
         </td>
         <td>${escapeHtml(p.clientName)}</td>
-        <td class="amount">${moneyText(p.price)}</td>
+        <td class="amount">${moneyText(totalOf(p))}${extras ? `<div class="row-main"><small>+ ${moneyText(extras)} ${L.extrasLabel}</small></div>` : ""}</td>
         <td>${dateText(p.deadline)}</td>
         <td>${badge(p.status)}</td>
         <td>${paymentCell(p, payment)}</td>
@@ -148,6 +163,7 @@ function showPage() {
         <label for="paymentFilter">${L.payment}</label>
         <select id="paymentFilter">
           <option value="">${L.allPayments}</option>
+          <option value="Paid">${t("paid")}</option>
           <option value="Partial">${partialLabel}</option>
           <option value="Unpaid">${t("unpaid")}</option>
         </select>
@@ -215,22 +231,16 @@ function showPage() {
             </select>
           </div>
           ${field(L.progress, "progress", "number", "0", 'min="0" max="100" step="1" value="0"')}
+          ${noClients ? `<div class="form-note">${t("needClient")}</div>` : ""}
           <button class="button primary" type="submit" ${noClients ? "disabled" : ""}>${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : t("saveProject")}</button>
           ${editing ? `<button class="button" type="button" id="cancelEdit">${t("cancel")}</button>` : ""}
         </form>
+        ${editing ? extrasPanel(editing) : ""}
       </aside>
     </div>
   `;
 
-
-  if (highlightId) {
-    const row = document.getElementById("project-" + highlightId);
-    highlightId = null;
-    if (row) {
-      row.scrollIntoView({ behavior: "smooth", block: "center" });
-      row.classList.add("row-highlight");
-    }
-  }
+  $("#projectForm").onsubmit = saveProject;
 
   if (editing) {
     $("#clientId").value = editing.clientId;
@@ -243,9 +253,9 @@ function showPage() {
       editingId = null;
       showPage();
     };
+    setupExtras(editing);
   }
 
-  $("#projectForm").onsubmit = saveProject;
   if (hasProjects) {
     ["projectSearch", "statusFilter", "paymentFilter", "fromDate", "toDate"].forEach((id) => {
       $("#" + id).oninput = filterProjects;
@@ -257,6 +267,15 @@ function showPage() {
   document.querySelectorAll("button[data-action]").forEach((button) => {
     button.onclick = () => handleAction(button.dataset.action, button.dataset.id);
   });
+
+  if (highlightId) {
+    const row = document.getElementById("project-" + highlightId);
+    highlightId = null;
+    if (row) {
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      row.classList.add("row-highlight");
+    }
+  }
 }
 
 async function handleAction(action, id) {
@@ -342,5 +361,59 @@ async function updateProject(id, data) {
   for (const inv of invoices.filter((i) => i.projectId === id)) {
     await updateDoc(doc(db, "invoices", inv.id), { projectTitle: label });
     inv.projectTitle = label;
+  }
+}
+
+function extrasPanel(project) {
+  const items = (project.extras || []).map((e, i) => `
+    <div class="extra-row">
+      <span>${escapeHtml(e.description)}</span>
+      <span>${moneyText(e.amount)}</span>
+      <button class="button ghost small danger" type="button" data-extra="${i}" aria-label="${t("delete")}">${icon("trash", 14)}</button>
+    </div>
+  `).join("");
+
+  return `
+    <div class="extras">
+      <h3>${L.extras}</h3>
+      ${items || `<p class="form-note">${L.noExtras}</p>`}
+      <div class="extra-total"><span>${L.extraTotal}</span><span>${moneyText(totalOf(project))}</span></div>
+      <div class="extra-form">
+        ${field(L.extraDescription, "extraDescription", "text", L.extraPlaceholder, 'maxlength="100"')}
+        ${field(L.extraAmount, "extraAmount", "number", "0.00", 'min="0" step="0.01"')}
+        <button class="button" type="button" id="addExtra">${icon("plus", 15)} ${L.addExtra}</button>
+      </div>
+    </div>
+  `;
+}
+
+function setupExtras(project) {
+  document.querySelectorAll("button[data-extra]").forEach((button) => {
+    button.onclick = async () => {
+      const extras = (project.extras || []).filter((e, i) => i !== Number(button.dataset.extra));
+      await saveExtras(project, extras);
+    };
+  });
+
+  $("#addExtra").onclick = async () => {
+    const description = $("#extraDescription").value.trim();
+    const amount = Number($("#extraAmount").value);
+
+    if (!description || !(amount > 0)) {
+      showToast(t("error"));
+      return;
+    }
+
+    await saveExtras(project, [...(project.extras || []), { description, amount }]);
+  };
+}
+
+async function saveExtras(project, extras) {
+  try {
+    await updateDoc(doc(db, "projects", project.id), { extras });
+    await loadProjects();
+    showToast(t("updated"));
+  } catch (error) {
+    showToast(error.message);
   }
 }

@@ -3,7 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/f
 import { collection, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { $, t, lang, icon, escapeHtml, number, money, moneyText, dateText, badge, startShell } from "./shell.js";
 
-import { progressBar } from "./shell.js";
+import { progressBar, totalOf } from "./shell.js";
 
 const text = {
   en: {
@@ -94,20 +94,20 @@ function paidOf(project, invoices) {
   
     const paid = paidOf(project, invoices);
     let label = badge("Unpaid");
-    if (paid >= Number(project.price)) {
+    if (paid >= totalOf(project)) {
       label = badge("Paid");
     } else if (paid > 0) {
       label = `<span class="badge partial">${partialLabel}</span>`;
     }
   
-    return label + `<div class="row-main"><small>${moneyText(paid)} / ${moneyText(project.price)}</small></div>`;
+    return label + `<div class="row-main"><small>${moneyText(paid)} / ${moneyText(totalOf(project))}</small></div>`;
   }
 
 function showClient(client, projects, invoices) {
   const projectIds = projects.map((p) => p.id);
   const clientInvoices = invoices.filter((i) => projectIds.includes(i.projectId));
 
-  const totalValue = projects.reduce((total, p) => total + Number(p.price), 0);
+  const totalValue = projects.reduce((total, p) => total + totalOf(p), 0);
   const paid = sumAmount(clientInvoices.filter((i) => i.status === "Paid"));
   const owed = sumAmount(clientInvoices.filter((i) => i.status !== "Paid"));
 
@@ -126,7 +126,7 @@ function showClient(client, projects, invoices) {
             </div>
           </div>
         </td>
-        <td class="amount">${moneyText(p.price)}</td>
+        <td class="amount">${moneyText(totalOf(p))}</td>
         <td>${dateText(p.deadline)}</td>
         <td>${badge(p.status)}</td>
         <td>${paymentCell(p, invoices)}</td>

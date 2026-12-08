@@ -16,6 +16,8 @@ import {
   heading, field, selectField, startShell, showToast, userName
 } from "./shell.js";
 
+import { totalOf } from "./shell.js";
+
 const text = {
   en: {
     over: (remaining) => "This is more than the project price. Only " + remaining + " remaining on this project.",
@@ -123,7 +125,7 @@ function remainingFor(projectId, ignoreId) {
   const others = invoices
     .filter((i) => i.projectId === projectId && i.id !== ignoreId)
     .reduce((total, i) => total + Number(i.amount), 0);
-  return Number(project.price) - others;
+    return totalOf(project) - others;
 }
 
 function showPage() {

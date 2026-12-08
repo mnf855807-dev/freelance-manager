@@ -348,3 +348,10 @@ export function progressBar(project) {
   const value = progressOf(project);
   return `<div class="progress-row"><div class="progress"><span style="width:${value}%"></span></div><small>${value}%</small></div>`;
 }
+export function extrasOf(project) {
+  return (project.extras || []).reduce((total, e) => total + Number(e.amount), 0);
+}
+
+export function totalOf(project) {
+  return Number(project.price) + extrasOf(project);
+}
