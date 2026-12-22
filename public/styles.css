@@ -531,3 +531,6 @@ main { max-width: 1540px; margin: 0 auto; padding: 34px var(--page-padding) 42px
 .toast.error::before {
   content: "!";
 }
+#logoutButton:hover {
+  color: #dc2626;
+}

@@ -218,11 +218,10 @@ function drawShell(page, user, spa = false) {
             <strong>${t("sidebarTitle")}</strong>
             <p>${t("sidebarText")}</p>
           </div>
-          <button class="user-block" id="logoutButton" type="button" title="${t("logout")}">
+          <div class="user-block">
             <span class="user-avatar">${escapeHtml(name.charAt(0).toUpperCase())}</span>
             <span class="user-info"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(user.email)}</small></span>
-            <span class="logout-icon">${icon("logout", 16)}</span>
-          </button>
+          </div>
         </div>
       </aside>
       <div class="main-shell">
@@ -235,6 +234,7 @@ function drawShell(page, user, spa = false) {
             <button class="language-button" id="languageButton" type="button">${lang === "en" ? "عربي" : "EN"}</button>
             <button class="icon-button" id="themeButton" type="button" aria-label="Theme">${icon(theme === "dark" ? "sun" : "moon", 18)}</button>
             <span class="top-avatar">${escapeHtml(name.charAt(0).toUpperCase())}</span>
+            <button class="icon-button" id="logoutButton" type="button" title="${t("logout")}" aria-label="${t("logout")}">${icon("logout", 18)}</button>
           </div>
         </header>
         <main id="mainContent" tabindex="-1"></main>
