@@ -49,7 +49,7 @@ const text = {
 };
 const L = text[lang];
 
-import { emailError } from "./shell.js";
+import { emailError, phoneError, normalizePhone } from "./shell.js";
 
 let currentUser;
 let profile = {};
@@ -82,7 +82,7 @@ export async function show(user) {
       <form class="form-grid" id="profileForm">
         ${field(L.businessName, "businessName", "text", L.businessPlaceholder, 'maxlength="80"')}
         ${field(L.ownerName, "ownerName", "text", L.ownerPlaceholder, 'maxlength="80"')}
-        ${field(L.phone, "phone", "tel", "+966 50 123 4567", 'maxlength="40"')}
+        ${field(L.phone, "phone", "tel", "+966 50 123 4567", 'maxlength="20" inputmode="tel"')}
         ${field(L.email, "email", "email", "you@example.com", 'maxlength="120"')}
         ${field(L.address, "address", "text", L.addressPlaceholder, 'maxlength="150"')}
         <div class="field">
@@ -166,6 +166,11 @@ async function saveProfile(event) {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(event.target));
 
+  if (values.phone.trim() && phoneError(values.phone)) {
+    showToast(phoneError(values.phone));
+    return;
+  }
+
   if (values.email.trim() && emailError(values.email)) {
     showToast(emailError(values.email));
     return;
@@ -174,7 +179,7 @@ async function saveProfile(event) {
   await setDoc(doc(db, "profiles", currentUser.uid), {
     businessName: values.businessName.trim(),
     ownerName: values.ownerName.trim(),
-    phone: values.phone.trim(),
+    phone: normalizePhone(values.phone),
     email: values.email.trim(),
     address: values.address.trim(),
     paymentNote: values.paymentNote.trim(),

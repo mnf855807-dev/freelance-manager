@@ -372,3 +372,16 @@ export function emailError(value) {
   if (/^[^@\s]+@[^@\s]+\.com$/i.test(value.trim())) return "";
   return lang === "ar" ? "يرجى إدخال بريد إلكتروني ينتهي بـ .com" : "Please enter an email that ends with .com";
 }
+export function normalizePhone(value) {
+  return value
+    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+    .replace(/[\s\-().]/g, "");
+}
+
+export function phoneError(value) {
+  const phone = normalizePhone(value);
+  if (/^(05|01)\d{8}$/.test(phone) || /^\+\d{8,15}$/.test(phone)) return "";
+  return lang === "ar"
+    ? "يرجى إدخال رقم صحيح: يبدأ بـ 05 (10 أرقام)، أو رقم ثابت يبدأ بـ 01، أو رقم دولي يبدأ بـ +"
+    : "Please enter a valid phone: 05 + 8 digits, a landline starting with 01, or an international number starting with +";
+}

@@ -12,7 +12,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { $, t, icon, escapeHtml, number, empty, heading, field, startShell, showToast } from "./shell.js";
 
-import { emailError } from "./shell.js";
+import { emailError, phoneError, normalizePhone } from "./shell.js";
 
 let currentUser;
 let clients = [];
@@ -84,7 +84,7 @@ function showPage() {
         <p>${t("addClientSub")}</p>
         <form class="form-grid" id="clientForm">
           ${field("fullName", "name", "text", t("namePlaceholder"), 'required maxlength="100" ' + value("name"))}
-          ${field("phone", "phone", "tel", t("phonePlaceholder"), 'required maxlength="40" ' + value("phone"))}
+          ${field("phone", "phone", "tel", "0501234567", 'required maxlength="20" inputmode="tel" ' + value("phone"))}
           ${field("email", "email", "email", t("emailPlaceholder"), 'required maxlength="120" ' + value("email"))}
           <button class="button primary" type="submit">${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : t("saveClient")}</button>
           ${editing ? `<button class="button" type="button" id="cancelEdit">${t("cancel")}</button>` : ""}
@@ -144,6 +144,12 @@ async function saveClient(event) {
 
   const values = Object.fromEntries(new FormData(form));
 
+  const phoneProblem = phoneError(values.phone);
+  if (phoneProblem) {
+    showToast(phoneProblem);
+    return;
+  }
+
   const emailProblem = emailError(values.email);
   if (emailProblem) {
     showToast(emailProblem);
@@ -151,7 +157,7 @@ async function saveClient(event) {
   }
   const data = {
     name: values.name.trim(),
-    phone: values.phone.trim(),
+    phone: normalizePhone(values.phone),
     email: values.email.trim()
   };
 
