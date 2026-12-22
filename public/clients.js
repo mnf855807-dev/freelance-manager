@@ -13,6 +13,7 @@ import {
 import { $, t, icon, escapeHtml, number, empty, heading, field, startShell, showToast } from "./shell.js";
 
 import { emailError, phoneError, normalizePhone, readAddress, addressLabels } from "./shell.js";
+import { clientCode, numberClients, nextClientNo } from "./numbers.js";
 
 let currentUser;
 let clients = [];
@@ -28,6 +29,7 @@ async function loadClients() {
   const q = query(collection(db, "clients"), where("userId", "==", currentUser.uid));
   const snapshot = await getDocs(q);
   clients = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+  await numberClients(clients);
   clients.sort((a, b) => a.name.localeCompare(b.name));
   showPage();
 }
@@ -38,11 +40,14 @@ function showPage() {
   const value = (key) => (editing ? 'value="' + escapeHtml(editing[key]) + '"' : "");
 
   const rows = clients.map((c) => `
-    <tr data-search="${escapeHtml((c.name + " " + c.phone + " " + c.email).toLowerCase())}">
+    <tr data-search="${escapeHtml((c.name + " " + c.phone + " " + c.email + " " + clientCode(c)).toLowerCase())}">
       <td>
         <div class="table-project">
           <span class="project-symbol">${escapeHtml(c.name.charAt(0).toUpperCase())}</span>
-          <a class="client-link" href="#client/${c.id}"><strong>${escapeHtml(c.name)}</strong></a>
+          <div>
+            <a class="client-link" href="#client/${c.id}"><strong>${escapeHtml(c.name)}</strong></a>
+            <div class="row-main"><small>${clientCode(c)}</small></div>
+          </div>
         </div>
       </td>
       <td dir="auto">${escapeHtml(c.phone)}</td>
@@ -176,7 +181,7 @@ async function saveClient(event) {
     return;
   }
 
-  await addDoc(collection(db, "clients"), { ...data, userId: currentUser.uid });
+  await addDoc(collection(db, "clients"), { ...data, clientNo: nextClientNo(clients), userId: currentUser.uid });
   await loadClients();
   showToast(t("addedClient"));
 }

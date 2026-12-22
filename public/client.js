@@ -11,6 +11,7 @@ import {
   $, t, lang, icon, escapeHtml, number, money, moneyText, dateText, badge,
   progressBar, totalOf, userName, addressLines
 } from "./shell.js";
+import { clientCode, numberClients } from "./numbers.js";
 
 const text = {
   en: {
@@ -75,6 +76,7 @@ export async function show(user, clientId) {
 
   if (!location.hash.startsWith("#client/")) return;
 
+  await numberClients(clients);
   profile = profileSnap && profileSnap.exists() ? profileSnap.data() : {};
   const client = clients.find((c) => c.id === clientId);
 
@@ -230,7 +232,7 @@ function showClient(client, projects, invoices) {
     <p><a class="panel-link" href="#clients">${back} ${t("clients")}</a></p>
     <div class="page-heading">
       <div>
-        <div class="eyebrow">${t("clients")}</div>
+        <div class="eyebrow">${t("clients")} · ${clientCode(client)}</div>
         <h1>${escapeHtml(client.name)}</h1>
         <p dir="auto">${subtitle}</p>
       </div>
@@ -324,7 +326,7 @@ function downloadStatement(client, projects, invoices) {
   // Client / From
   pdf.setTextColor(...gray);
   pdf.setFontSize(9);
-  pdf.text("STATEMENT FOR", 20, 62);
+  pdf.text("STATEMENT FOR  " + clientCode(client), 20, 62);
   pdf.text("FROM", 120, 62);
 
   pdf.setTextColor(...dark);
