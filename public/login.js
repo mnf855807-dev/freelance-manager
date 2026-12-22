@@ -32,6 +32,7 @@ const copy = {
     genericError: 'Could not sign in. Please try again.',
     forgot: 'Forgot password?',
     remember: 'Remember me',
+    comError: 'Please use an email that ends with .com.',
     resetEmail: 'Enter your email above first, then click "Forgot password?".',
     resetSent: 'Reset link sent. Check your email (and your spam folder).'
   },
@@ -55,6 +56,7 @@ const copy = {
     genericError: 'تعذّر تسجيل الدخول. حاول مرة أخرى.',
     forgot: 'نسيت كلمة المرور؟',
     remember: 'تذكرني',
+    comError: 'يرجى استخدام بريد إلكتروني ينتهي بـ .com.',
     resetEmail: 'أدخل بريدك الإلكتروني أعلاه أولاً، ثم اضغط "نسيت كلمة المرور؟".',
     resetSent: 'تم إرسال رابط إعادة التعيين. تحقق من بريدك (ومن مجلد الرسائل غير المرغوبة).'
   }
@@ -168,6 +170,10 @@ form.addEventListener('submit', (event) => {
 
 $('#createAccount').addEventListener('click', () => {
   if (!checkFields()) return;
+  if (!/^[^@\s]+@[^@\s]+\.com$/i.test(emailField.value.trim())) {
+    showError(translate('comError'));
+    return;
+  }
   createUserWithEmailAndPassword(auth, emailField.value.trim(), passwordField.value)
     .then(goToDashboard)
     .catch(handleError);

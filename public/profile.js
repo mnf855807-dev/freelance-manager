@@ -49,6 +49,8 @@ const text = {
 };
 const L = text[lang];
 
+import { emailError } from "./shell.js";
+
 let currentUser;
 let profile = {};
 let logoData = "";
@@ -163,6 +165,11 @@ function chooseLogo(event) {
 async function saveProfile(event) {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(event.target));
+
+  if (values.email.trim() && emailError(values.email)) {
+    showToast(emailError(values.email));
+    return;
+  }
 
   await setDoc(doc(db, "profiles", currentUser.uid), {
     businessName: values.businessName.trim(),

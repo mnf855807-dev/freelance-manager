@@ -368,3 +368,7 @@ export function extrasOf(project) {
 export function totalOf(project) {
   return Number(project.price) + extrasOf(project);
 }
+export function emailError(value) {
+  if (/^[^@\s]+@[^@\s]+\.com$/i.test(value.trim())) return "";
+  return lang === "ar" ? "يرجى إدخال بريد إلكتروني ينتهي بـ .com" : "Please enter an email that ends with .com";
+}

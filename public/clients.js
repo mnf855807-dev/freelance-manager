@@ -12,6 +12,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { $, t, icon, escapeHtml, number, empty, heading, field, startShell, showToast } from "./shell.js";
 
+import { emailError } from "./shell.js";
+
 let currentUser;
 let clients = [];
 let editingId = null;
@@ -141,6 +143,12 @@ async function saveClient(event) {
   if (!form.reportValidity()) return;
 
   const values = Object.fromEntries(new FormData(form));
+
+  const emailProblem = emailError(values.email);
+  if (emailProblem) {
+    showToast(emailProblem);
+    return;
+  }
   const data = {
     name: values.name.trim(),
     phone: values.phone.trim(),
