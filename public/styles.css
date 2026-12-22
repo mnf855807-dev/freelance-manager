@@ -472,3 +472,62 @@ main { max-width: 1540px; margin: 0 auto; padding: 34px var(--page-padding) 42px
   gap: 10px;
   margin-top: 6px;
 }
+.extras,
+.extra-form {
+  min-width: 0;
+}
+
+.extra-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.extra-row span:first-child {
+  overflow-wrap: anywhere;
+}
+
+.extra-row span:nth-child(2) {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.extra-total {
+  gap: 12px;
+}
+
+.extra-total span:last-child {
+  white-space: nowrap;
+}
+.toast {
+  inset-block-start: 24px;
+  inset-block-end: auto;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100vw - 40px);
+  padding: 16px 26px;
+  border-radius: 12px;
+  background: #16a34a;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 12px 34px rgba(22, 163, 74, 0.45);
+  transform: translateY(-14px);
+}
+
+.toast::before {
+  content: "✓";
+  margin-inline-end: 10px;
+  font-weight: 800;
+}
+
+.toast.error {
+  background: #dc2626;
+  box-shadow: 0 12px 34px rgba(220, 38, 38, 0.45);
+}
+
+.toast.error::before {
+  content: "!";
+}

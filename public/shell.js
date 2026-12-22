@@ -24,7 +24,9 @@ const icons = {
   file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/>',
   check: '<path d="m5 12 4 4L19 6"/>',
-  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>'
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
+  quotes: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/>',
+  reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'
 };
 
 export function icon(name, size = 18) {
@@ -74,7 +76,9 @@ const translations = {
     moneyHint: "SAR", dateLocale: "en-US", arrow: "→",
     edit: "Edit", cancel: "Cancel", saveChanges: "Save changes", updated: "Changes saved.",
     editClient: "Edit client", editProject: "Edit project", editInvoice: "Edit invoice",
-    profile: "Business profile"
+    profile: "Business profile",
+    quotes: "Quotes",
+    reports: "Reports"
   },
   ar: {
     workspace: "مساحة العمل", workspaceTitle: "مساحة العمل",
@@ -118,7 +122,9 @@ const translations = {
     moneyHint: "ر.س", dateLocale: "ar-SA-u-ca-gregory", arrow: "←",
     edit: "تعديل", cancel: "إلغاء", saveChanges: "حفظ التعديلات", updated: "تم حفظ التعديلات.",
     editClient: "تعديل العميل", editProject: "تعديل المشروع", editInvoice: "تعديل الفاتورة",
-    profile: "الملف التجاري"
+    profile: "الملف التجاري",
+    quotes: "عروض الأسعار",
+    reports: "التقارير"
   }
 };
 
@@ -164,11 +170,18 @@ export function empty(title, text, image = "file") {
   return `<div class="empty-state"><div class="empty-icon">${icon(image, 20)}</div><strong>${t(title)}</strong><p>${t(text)}</p></div>`;
 }
 
+let toastTimer;
+
 export function showToast(message) {
   const toast = $("#toast");
+  const isError = /error|permission|missing|insufficient|failed|could not|please|يرجى|تعذّر/i.test(message);
+
   toast.textContent = message;
+  toast.classList.toggle("error", isError);
   toast.classList.add("visible");
-  setTimeout(() => toast.classList.remove("visible"), 3000);
+
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), 3500);
 }
 
 export function userName(user) {
@@ -185,7 +198,7 @@ function drawShell(page, user, spa = false) {
   document.title = t(page) + " — Freelance Manager";
 
   const name = userName(user);
-  const links =["dashboard", "clients", "projects", "invoices", "profile"] .map((item) => `
+  const links =["dashboard", "clients", "quotes", "projects", "invoices", "reports", "profile"] .map((item) => `
     <a href="${spa ? "#" + item : item + ".html"}" data-page="${item}" class="nav-link ${item === page ? "active" : ""}">${icon(item, 17)}<span>${t(item)}</span></a>
   `).join("");
 
@@ -306,7 +319,7 @@ export function quickApp() {
   if (!saved) return;
 
   const name = location.hash.slice(1).split("/")[0];
-  const pages = ["dashboard", "clients", "projects", "invoices", "profile"];
+  const pages = ["dashboard", "clients", "quotes", "projects", "invoices", "reports", "profile"];
   const page = pages.includes(name) ? name : name === "client" ? "clients" : "dashboard";
 
   try {
