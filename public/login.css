@@ -13,3 +13,18 @@
     border-color: #2d5a3c;
     color: #8ee0ba;
   }
+  .remember-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 16px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  
+  .remember-row input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+  }

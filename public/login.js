@@ -5,7 +5,10 @@ import {
   signInWithPopup,
   GoogleAuthProvider,
   sendPasswordResetEmail,
-  onAuthStateChanged
+  onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 const copy = {
@@ -28,6 +31,7 @@ const copy = {
     weakPassword: 'Password must be at least 6 characters.',
     genericError: 'Could not sign in. Please try again.',
     forgot: 'Forgot password?',
+    remember: 'Remember me',
     resetEmail: 'Enter your email above first, then click "Forgot password?".',
     resetSent: 'Reset link sent. Check your email (and your spam folder).'
   },
@@ -50,6 +54,7 @@ const copy = {
     weakPassword: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
     genericError: 'تعذّر تسجيل الدخول. حاول مرة أخرى.',
     forgot: 'نسيت كلمة المرور؟',
+    remember: 'تذكرني',
     resetEmail: 'أدخل بريدك الإلكتروني أعلاه أولاً، ثم اضغط "نسيت كلمة المرور؟".',
     resetSent: 'تم إرسال رابط إعادة التعيين. تحقق من بريدك (ومن مجلد الرسائل غير المرغوبة).'
   }
@@ -125,7 +130,10 @@ function goToDashboard() {
 }
 
 onAuthStateChanged(auth, (user) => {
-  if (!user) return;
+  if (!user) {
+    localStorage.removeItem('fm_user');
+    return;
+  }
   localStorage.setItem('fm_user', JSON.stringify({ email: user.email, displayName: user.displayName }));
   window.location.href = 'index.html';
 });
@@ -184,6 +192,14 @@ $('#forgotPassword').addEventListener('click', () => {
 });
 
 emailField.addEventListener('input', hideError);
+
+function applyRemember() {
+  const remember = $('#remember').checked;
+  setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+}
+
+$('#remember').addEventListener('change', applyRemember);
+applyRemember();
 
 setLanguage(lang);
 setTheme(theme);
