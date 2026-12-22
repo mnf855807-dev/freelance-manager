@@ -12,7 +12,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { $, t, icon, escapeHtml, number, empty, heading, field, startShell, showToast } from "./shell.js";
 
-import { emailError, phoneError, normalizePhone } from "./shell.js";
+import { emailError, phoneError, normalizePhone, readAddress, addressLabels } from "./shell.js";
 
 let currentUser;
 let clients = [];
@@ -86,6 +86,7 @@ function showPage() {
           ${field("fullName", "name", "text", t("namePlaceholder"), 'required maxlength="100" ' + value("name"))}
           ${field("phone", "phone", "tel", "0501234567", 'required maxlength="20" inputmode="tel" ' + value("phone"))}
           ${field("email", "email", "email", t("emailPlaceholder"), 'required maxlength="120" ' + value("email"))}
+                    ${addressBox(editing)}
           <button class="button primary" type="submit">${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : t("saveClient")}</button>
           ${editing ? `<button class="button" type="button" id="cancelEdit">${t("cancel")}</button>` : ""}
         </form>
@@ -155,10 +156,16 @@ async function saveClient(event) {
     showToast(emailProblem);
     return;
   }
+  const { address, error: addressProblem } = readAddress(values);
+  if (addressProblem) {
+    showToast(addressProblem);
+    return;
+  }
   const data = {
     name: values.name.trim(),
     phone: normalizePhone(values.phone),
-    email: values.email.trim()
+    email: values.email.trim(),
+    address: address
   };
 
   if (editingId) {
@@ -191,4 +198,25 @@ async function updateClient(id, data) {
       await updateDoc(doc(db, "invoices", i.id), { projectTitle: label });
     }
   }
+}
+function addressBox(editing) {
+  const address = (editing && editing.address) || {};
+  const AL = addressLabels;
+  const value = (key) => 'value="' + escapeHtml(address[key] || "") + '"';
+  const filled = Object.values(address).some(Boolean);
+
+  return `
+    <details class="address-box" ${filled ? "open" : ""}>
+      <summary>${AL.title} (${AL.optional})</summary>
+      <div class="form-grid">
+        ${field(AL.building, "building", "text", "1234", 'maxlength="4" inputmode="numeric" ' + value("building"))}
+        ${field(AL.street, "street", "text", "", 'maxlength="80" ' + value("street"))}
+        ${field(AL.district, "district", "text", "", 'maxlength="60" ' + value("district"))}
+        ${field(AL.city, "city", "text", "", 'maxlength="60" ' + value("city"))}
+        ${field(AL.postal, "postal", "text", "12345", 'maxlength="5" inputmode="numeric" ' + value("postal"))}
+        ${field(AL.additional, "additional", "text", "1234", 'maxlength="4" inputmode="numeric" ' + value("additional"))}
+        ${field(AL.short, "short", "text", "RRRD2929", 'maxlength="8" ' + value("short"))}
+      </div>
+    </details>
+  `;
 }

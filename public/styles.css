@@ -534,3 +534,19 @@ main { max-width: 1540px; margin: 0 auto; padding: 34px var(--page-padding) 42px
 #logoutButton:hover {
   color: #dc2626;
 }
+.address-box {
+  grid-column: 1 / -1;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.address-box summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.address-box .form-grid {
+  margin-top: 12px;
+}

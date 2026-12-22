@@ -385,3 +385,64 @@ export function phoneError(value) {
     ? "يرجى إدخال رقم صحيح: يبدأ بـ 05 (10 أرقام)، أو رقم ثابت يبدأ بـ 01، أو رقم دولي يبدأ بـ +"
     : "Please enter a valid phone: 05 + 8 digits, a landline starting with 01, or an international number starting with +";
 }
+export const addressLabels = lang === "ar"
+  ? {
+      title: "العنوان الوطني",
+      optional: "اختياري",
+      building: "رقم المبنى",
+      street: "اسم الشارع",
+      district: "الحي",
+      city: "المدينة",
+      postal: "الرمز البريدي",
+      additional: "الرقم الإضافي",
+      short: "العنوان المختصر",
+      error: "يرجى التحقق من العنوان: رقم المبنى 4 أرقام، الرمز البريدي 5 أرقام، الرقم الإضافي 4 أرقام، والعنوان المختصر 4 أحرف إنجليزية + 4 أرقام (مثل RRRD2929)."
+    }
+  : {
+      title: "National address",
+      optional: "optional",
+      building: "Building number",
+      street: "Street name",
+      district: "District",
+      city: "City",
+      postal: "Postal code",
+      additional: "Additional number",
+      short: "Short address",
+      error: "Please check the address: building number is 4 digits, postal code is 5 digits, additional number is 4 digits, short address is 4 letters + 4 digits (like RRRD2929)."
+    };
+
+export function readAddress(values) {
+  const address = {
+    building: normalizePhone(values.building || ""),
+    street: (values.street || "").trim(),
+    district: (values.district || "").trim(),
+    city: (values.city || "").trim(),
+    postal: normalizePhone(values.postal || ""),
+    additional: normalizePhone(values.additional || ""),
+    short: (values.short || "").trim().toUpperCase()
+  };
+
+  const valid =
+    (!address.building || /^\d{4}$/.test(address.building)) &&
+    (!address.postal || /^\d{5}$/.test(address.postal)) &&
+    (!address.additional || /^\d{4}$/.test(address.additional)) &&
+    (!address.short || /^[A-Z]{4}\d{4}$/.test(address.short));
+
+  return { address, error: valid ? "" : addressLabels.error };
+}
+
+export function addressLines(client) {
+  const a = client.address;
+  if (!a) return [];
+
+  const lines = [];
+  const first = [a.building, a.street].filter(Boolean).join(" ");
+  const second = [a.district, a.city].filter(Boolean).join(", ");
+  const third = [a.postal, a.additional ? "Add. " + a.additional : ""].filter(Boolean).join(" - ");
+
+  if (first) lines.push(first);
+  if (second) lines.push(second);
+  if (third) lines.push(third);
+  if (a.short) lines.push(a.short);
+  return lines;
+}

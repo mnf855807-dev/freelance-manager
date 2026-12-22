@@ -12,7 +12,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   $, t, lang, icon, escapeHtml, number, moneyText, dateText, empty,
-  heading, field, selectField, showToast, userName
+  heading, field, selectField, showToast, userName, addressLines
 } from "./shell.js";
 
 const text = {
@@ -438,8 +438,8 @@ function downloadQuote(q) {
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(10);
   pdf.setTextColor(...gray);
-  pdf.text(client ? client.phone : "", 20, 78);
-  pdf.text(client ? client.email : "", 20, 84);
+  const clientLines = client ? [client.phone, client.email, addressLines(client).join(", ")].filter(Boolean) : [];
+  pdf.text(pdf.splitTextToSize(clientLines.join("\n"), 90), 20, 78);
 
   const fromLines = [];
   if (profile.businessName && profile.ownerName) fromLines.push(profile.ownerName);

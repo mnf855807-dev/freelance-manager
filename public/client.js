@@ -9,7 +9,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   $, t, lang, icon, escapeHtml, number, money, moneyText, dateText, badge,
-  progressBar, totalOf, userName
+  progressBar, totalOf, userName, addressLines
 } from "./shell.js";
 
 const text = {
@@ -162,7 +162,8 @@ function paymentCell(project, invoices) {
 function showClient(client, projects, invoices) {
   const stats = summarize(projects, invoices);
   const back = lang === "ar" ? "→" : "←";
-  const subtitle = escapeHtml(client.phone) + " · " + escapeHtml(client.email);
+  const addressText = addressLines(client).join(" · ");
+  const subtitle = escapeHtml(client.phone) + " · " + escapeHtml(client.email) + (addressText ? "<br>" + escapeHtml(addressText) : "");
 
   const projectRows = projects.map((p, i) => `
     <tr>
@@ -335,8 +336,8 @@ function downloadStatement(client, projects, invoices) {
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(10);
   pdf.setTextColor(...gray);
-  pdf.text(client.phone || "", 20, 78);
-  pdf.text(client.email || "", 20, 84);
+  const clientLines = [client.phone, client.email, addressLines(client).join(", ")].filter(Boolean);
+  pdf.text(pdf.splitTextToSize(clientLines.join("\n"), 90), 20, 78);
 
   const fromLines = [];
   if (profile.businessName && profile.ownerName) fromLines.push(profile.ownerName);
