@@ -12,6 +12,7 @@ import {
   progressBar, totalOf, userName, addressLines
 } from "./shell.js";
 import { clientCode, numberClients } from "./numbers.js";
+import { buildLedger } from "./ledger.js";
 
 const text = {
   en: {
@@ -26,12 +27,23 @@ const text = {
     notFound: "Client not found",
     notFoundText: "This client may have been deleted.",
     statement: "Statement of account",
-    statementSub: "Everything billed and paid for this client.",
+    statementSub: "Debit = invoices issued. Credit = payments received.",
     download: "Download statement",
-    method: "Payment method",
-    invoiced: "Invoiced",
-    unpaidInvoices: "Unpaid invoices",
-    noStatement: "No invoices for this client yet."
+    date: "Date",
+    ref: "Reference",
+    description: "Description",
+    debit: "Debit",
+    credit: "Credit",
+    runningBalance: "Balance",
+    accountBalance: "Account balance",
+    totalDebit: "Total debit",
+    totalCredit: "Total credit",
+    notInvoiced: "Project value not yet invoiced",
+    owes: "The client owes you this amount.",
+    creditBalance: "The client has a credit balance.",
+    settled: "The account is settled.",
+    noStatement: "No invoices or payments for this client yet.",
+    kinds: { invoice: "Invoice", payment: "Payment (invoice marked paid)", receipt: "Receipt voucher" }
   },
   ar: {
     projectsCount: "المشاريع",
@@ -45,25 +57,32 @@ const text = {
     notFound: "العميل غير موجود",
     notFoundText: "ربما تم حذف هذا العميل.",
     statement: "كشف حساب",
-    statementSub: "كل ما تمت فوترته ودفعه لهذا العميل.",
+    statementSub: "مدين = الفواتير الصادرة. دائن = المدفوعات المستلمة.",
     download: "تحميل كشف الحساب",
-    method: "طريقة الدفع",
-    invoiced: "تمت فوترته",
-    unpaidInvoices: "فواتير غير مدفوعة",
-    noStatement: "لا توجد فواتير لهذا العميل بعد."
+    date: "التاريخ",
+    ref: "المرجع",
+    description: "البيان",
+    debit: "مدين",
+    credit: "دائن",
+    runningBalance: "الرصيد",
+    accountBalance: "رصيد الحساب",
+    totalDebit: "إجمالي المدين",
+    totalCredit: "إجمالي الدائن",
+    notInvoiced: "قيمة المشاريع التي لم تتم فوترتها بعد",
+    owes: "العميل مدين لك بهذا المبلغ.",
+    creditBalance: "العميل لديه رصيد دائن.",
+    settled: "الحساب مسوّى.",
+    noStatement: "لا توجد فواتير أو مدفوعات لهذا العميل بعد.",
+    kinds: { invoice: "فاتورة", payment: "دفعة (فاتورة مدفوعة)", receipt: "سند قبض" }
   }
 };
 const L = text[lang];
 
-const methodNames = lang === "ar"
-  ? { "Cash": "نقداً", "Bank transfer": "تحويل بنكي", "Card": "بطاقة", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "أخرى" }
-  : { "Cash": "Cash", "Bank transfer": "Bank transfer", "Card": "Card", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "Other" };
-
 const partialLabel = lang === "ar" ? "جزئي" : "Partial";
 
 let currentUser;
-let receipts = [];
 let profile = {};
+let receipts = [];
 
 export async function show(user, clientId) {
   currentUser = user;
@@ -76,10 +95,9 @@ export async function show(user, clientId) {
     getDoc(doc(db, "profiles", user.uid)).catch(() => null)
   ]);
 
-  receipts = receiptList;
-
   if (!location.hash.startsWith("#client/")) return;
 
+  receipts = receiptList;
   await numberClients(clients);
   profile = profileSnap && profileSnap.exists() ? profileSnap.data() : {};
   const client = clients.find((c) => c.id === clientId);
@@ -114,9 +132,7 @@ function sumAmount(list) {
 
 function summarize(projects, invoices) {
   const ids = projects.map((p) => p.id);
-  const clientInvoices = invoices
-    .filter((i) => ids.includes(i.projectId))
-    .sort((a, b) => (a.dueDate || "").localeCompare(b.dueDate || ""));
+  const clientInvoices = invoices.filter((i) => ids.includes(i.projectId));
 
   const totalValue = projects.reduce((total, p) => total + totalOf(p), 0);
   const invoiced = sumAmount(clientInvoices);
@@ -125,11 +141,9 @@ function summarize(projects, invoices) {
   const paid = paidInvoices + advances;
 
   return {
-    clientInvoices,
     totalValue,
     invoiced,
     paid,
-    unpaid: invoiced - paidInvoices,
     balance: totalValue - paid
   };
 }
@@ -173,6 +187,7 @@ function paymentCell(project, invoices) {
 
 function showClient(client, projects, invoices) {
   const stats = summarize(projects, invoices);
+  const ledger = buildLedger(projects, invoices, receipts);
   const back = lang === "ar" ? "→" : "←";
   const addressText = addressLines(client).join(" · ");
   const subtitle = escapeHtml(client.phone) + " · " + escapeHtml(client.email) + (addressText ? "<br>" + escapeHtml(addressText) : "");
@@ -210,33 +225,36 @@ function showClient(client, projects, invoices) {
          <p>${L.noClientProjectsText}</p>
        </div>`;
 
-  const invoiceRows = stats.clientInvoices.map((inv) => {
-    const project = projects.find((p) => p.id === inv.projectId);
-    return `
-      <tr>
-        <td><strong>#INV-${escapeHtml(inv.id.slice(0, 4).toUpperCase())}</strong></td>
-        <td>${escapeHtml(project ? project.title : inv.projectTitle)}</td>
-        <td>${dateText(inv.dueDate)}</td>
-        <td>${inv.method ? escapeHtml(methodNames[inv.method] || inv.method) : "—"}</td>
-        <td class="amount">${moneyText(inv.amount)}</td>
-        <td>${badge(inv.status)}</td>
-      </tr>
-    `;
-  }).join("");
+  const ledgerRows = ledger.rows.map((row) => `
+    <tr>
+      <td>${dateText(row.date)}</td>
+      <td>
+        <strong>${escapeHtml(row.ref)}</strong>
+        <div class="row-main"><small>${L.kinds[row.kind]}</small></div>
+      </td>
+      <td>${escapeHtml(row.description)}</td>
+      <td class="amount">${row.debit ? moneyText(row.debit) : "—"}</td>
+      <td class="amount" style="color:#16a34a">${row.credit ? moneyText(row.credit) : "—"}</td>
+      <td class="amount">${moneyText(row.balance)}</td>
+    </tr>
+  `).join("");
 
-  const statementTable = stats.clientInvoices.length
+  const ledgerTable = ledger.rows.length
     ? `<div class="table-wrap">
          <table class="data-table">
            <thead>
-             <tr><th>${t("invoice")}</th><th>${t("project")}</th><th>${t("dueDate")}</th><th>${L.method}</th><th>${t("amount")}</th><th>${t("status")}</th></tr>
+             <tr><th>${L.date}</th><th>${L.ref}</th><th>${L.description}</th><th>${L.debit}</th><th>${L.credit}</th><th>${L.runningBalance}</th></tr>
            </thead>
-           <tbody>${invoiceRows}</tbody>
+           <tbody>${ledgerRows}</tbody>
          </table>
        </div>`
     : `<div class="empty-state">
          <div class="empty-icon">${icon("invoices", 20)}</div>
          <strong>${L.noStatement}</strong>
        </div>`;
+
+  const notInvoiced = Math.max(0, stats.totalValue - stats.invoiced);
+  const balanceNote = ledger.balance > 0 ? L.owes : ledger.balance < 0 ? L.creditBalance : L.settled;
 
   $("#mainContent").innerHTML = `
     <p><a class="panel-link" href="#clients">${back} ${t("clients")}</a></p>
@@ -270,13 +288,13 @@ function showClient(client, projects, invoices) {
         <h2>${L.statement}</h2>
       </div>
       <p class="form-note" style="padding:0 21px">${L.statementSub}</p>
-      ${statementTable}
+      ${ledgerTable}
       <div class="extras" style="padding:16px 21px">
-        <div class="extra-total"><span>${L.totalValue}</span><span>${moneyText(stats.totalValue)}</span></div>
-        <div class="extra-total"><span>${L.invoiced}</span><span>${moneyText(stats.invoiced)}</span></div>
-        <div class="extra-total"><span>${L.paidLabel}</span><span>${moneyText(stats.paid)}</span></div>
-        <div class="extra-total"><span>${L.unpaidInvoices}</span><span>${moneyText(stats.unpaid)}</span></div>
-        <div class="extra-total"><span>${L.balance}</span><span>${moneyText(stats.balance)}</span></div>
+        <div class="extra-total"><span>${L.totalDebit}</span><span>${moneyText(ledger.debit)}</span></div>
+        <div class="extra-total"><span>${L.totalCredit}</span><span>${moneyText(ledger.credit)}</span></div>
+        <div class="extra-total"><span>${L.accountBalance}</span><span>${moneyText(ledger.balance)}</span></div>
+        <p class="form-note">${balanceNote}</p>
+        ${notInvoiced > 0 ? `<div class="extra-total"><span>${L.notInvoiced}</span><span>${moneyText(notInvoiced)}</span></div>` : ""}
       </div>
     </section>
   `;
@@ -297,7 +315,7 @@ function cut(value, max) {
 function downloadStatement(client, projects, invoices) {
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF();
-  const stats = summarize(projects, invoices);
+  const ledger = buildLedger(projects, invoices, receipts);
 
   const today = localToday();
   const businessName = profile.businessName || userName(currentUser);
@@ -360,9 +378,9 @@ function downloadStatement(client, projects, invoices) {
 
   // Summary boxes
   const boxes = [
-    ["TOTAL VALUE", stats.totalValue.toFixed(2) + " SAR", dark],
-    ["PAID", stats.paid.toFixed(2) + " SAR", green],
-    ["BALANCE DUE", stats.balance.toFixed(2) + " SAR", stats.balance > 0 ? red : green]
+    ["TOTAL DEBIT", ledger.debit.toFixed(2) + " SAR", dark],
+    ["TOTAL CREDIT", ledger.credit.toFixed(2) + " SAR", green],
+    ["ACCOUNT BALANCE", ledger.balance.toFixed(2) + " SAR", ledger.balance > 0 ? red : green]
   ];
 
   boxes.forEach((box, i) => {
@@ -432,25 +450,38 @@ function downloadStatement(client, projects, invoices) {
     );
   });
 
-  // Invoices table
-  y += 8;
-  sectionTitle("INVOICES");
-  headerRow(["DATE", "INVOICE", "PROJECT", "AMOUNT", "STATUS"], [22, 48, 78, 152, 188], ["left", "left", "left", "right", "right"]);
+  // Ledger
+  const lx = [22, 46, 70, 132, 160, 188];
+  const la = ["left", "left", "left", "right", "right", "right"];
 
-  stats.clientInvoices.forEach((inv) => {
-    const project = projects.find((p) => p.id === inv.projectId);
+  y += 8;
+  sectionTitle("ACCOUNT LEDGER");
+  headerRow(["DATE", "REF", "DESCRIPTION", "DEBIT", "CREDIT", "BALANCE"], lx, la);
+
+  ledger.rows.forEach((row) => {
     dataRow(
       [
-        inv.dueDate || "-",
-        "INV-" + inv.id.slice(0, 4).toUpperCase(),
-        cut(project ? project.title : inv.projectTitle, 24),
-        Number(inv.amount).toFixed(2),
-        inv.status === "Paid" ? "PAID" : "UNPAID"
+        row.date || "-",
+        row.ref,
+        cut(row.description, 24),
+        row.debit ? row.debit.toFixed(2) : "",
+        row.credit ? row.credit.toFixed(2) : "",
+        row.balance.toFixed(2)
       ],
-      [22, 48, 78, 152, 188],
-      ["left", "left", "left", "right", "right"]
+      lx,
+      la
     );
   });
+
+  ensure(12);
+  pdf.setFont("helvetica", "bold");
+  pdf.setFontSize(9);
+  pdf.setTextColor(...dark);
+  pdf.text("TOTAL", 70, y + 6);
+  pdf.text(ledger.debit.toFixed(2), 132, y + 6, { align: "right" });
+  pdf.text(ledger.credit.toFixed(2), 160, y + 6, { align: "right" });
+  pdf.text(ledger.balance.toFixed(2), 188, y + 6, { align: "right" });
+  y += 12;
 
   // Balance
   ensure(34);
@@ -460,9 +491,9 @@ function downloadStatement(client, projects, invoices) {
   pdf.setTextColor(255, 255, 255);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(9);
-  pdf.text("BALANCE DUE", 130, y + 10);
+  pdf.text("ACCOUNT BALANCE", 130, y + 10);
   pdf.setFontSize(12);
-  pdf.text(stats.balance.toFixed(2) + " SAR", 186, y + 10, { align: "right" });
+  pdf.text(ledger.balance.toFixed(2) + " SAR", 186, y + 10, { align: "right" });
 
   // Footer
   pdf.setDrawColor(229, 231, 235);
