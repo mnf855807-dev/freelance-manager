@@ -62,17 +62,21 @@ const methodNames = lang === "ar"
 const partialLabel = lang === "ar" ? "جزئي" : "Partial";
 
 let currentUser;
+let receipts = [];
 let profile = {};
 
 export async function show(user, clientId) {
   currentUser = user;
 
-  const [clients, allProjects, invoices, profileSnap] = await Promise.all([
+  const [clients, allProjects, invoices, receiptList, profileSnap] = await Promise.all([
     getList("clients", user),
     getList("projects", user),
     getList("invoices", user),
+    getList("receipts", user),
     getDoc(doc(db, "profiles", user.uid)).catch(() => null)
   ]);
+
+  receipts = receiptList;
 
   if (!location.hash.startsWith("#client/")) return;
 
@@ -116,14 +120,16 @@ function summarize(projects, invoices) {
 
   const totalValue = projects.reduce((total, p) => total + totalOf(p), 0);
   const invoiced = sumAmount(clientInvoices);
-  const paid = sumAmount(clientInvoices.filter((i) => i.status === "Paid"));
+  const paidInvoices = sumAmount(clientInvoices.filter((i) => i.status === "Paid"));
+  const advances = sumAmount(receipts.filter((r) => ids.includes(r.projectId) && !r.invoiceId));
+  const paid = paidInvoices + advances;
 
   return {
     clientInvoices,
     totalValue,
     invoiced,
     paid,
-    unpaid: invoiced - paid,
+    unpaid: invoiced - paidInvoices,
     balance: totalValue - paid
   };
 }
@@ -141,14 +147,18 @@ function statCard(label, value, iconName, color) {
 }
 
 function paidOf(project, invoices) {
-  return invoices
+  const fromInvoices = invoices
     .filter((i) => i.projectId === project.id && i.status === "Paid")
     .reduce((total, i) => total + Number(i.amount), 0);
+  const advances = receipts
+    .filter((r) => r.projectId === project.id && !r.invoiceId)
+    .reduce((total, r) => total + Number(r.amount), 0);
+  return fromInvoices + advances;
 }
 
 function paymentCell(project, invoices) {
   const list = invoices.filter((i) => i.projectId === project.id);
-  if (list.length === 0) return "—";
+  if (list.length === 0 && paidOf(project, invoices) === 0) return "—";
 
   const paid = paidOf(project, invoices);
   let label = badge("Unpaid");

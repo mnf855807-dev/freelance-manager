@@ -26,7 +26,8 @@ const icons = {
   check: '<path d="m5 12 4 4L19 6"/>',
   profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1"/>',
   quotes: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/>',
-  reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'
+  reports: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  receipts: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v.01M18 14.5v.01"/>'
 };
 
 export function icon(name, size = 18) {
@@ -78,7 +79,8 @@ const translations = {
     editClient: "Edit client", editProject: "Edit project", editInvoice: "Edit invoice",
     profile: "Business profile",
     quotes: "Quotes",
-    reports: "Reports"
+    reports: "Reports",
+    receipts: "Receipts"
   },
   ar: {
     workspace: "مساحة العمل", workspaceTitle: "مساحة العمل",
@@ -124,7 +126,8 @@ const translations = {
     editClient: "تعديل العميل", editProject: "تعديل المشروع", editInvoice: "تعديل الفاتورة",
     profile: "الملف التجاري",
     quotes: "عروض الأسعار",
-    reports: "التقارير"
+    reports: "التقارير",
+    receipts: "سندات القبض"
   }
 };
 
@@ -198,7 +201,7 @@ function drawShell(page, user, spa = false) {
   document.title = t(page) + " — Freelance Manager";
 
   const name = userName(user);
-  const links =["dashboard", "clients", "quotes", "projects", "invoices", "reports", "profile"] .map((item) => `
+  const links =["dashboard", "clients", "quotes", "projects", "invoices", "receipts", "reports", "profile"] .map((item) => `
     <a href="${spa ? "#" + item : item + ".html"}" data-page="${item}" class="nav-link ${item === page ? "active" : ""}">${icon(item, 17)}<span>${t(item)}</span></a>
   `).join("");
 
@@ -319,7 +322,7 @@ export function quickApp() {
   if (!saved) return;
 
   const name = location.hash.slice(1).split("/")[0];
-  const pages = ["dashboard", "clients", "quotes", "projects", "invoices", "reports", "profile"];
+  const pages = ["dashboard", "clients", "quotes", "projects", "invoices", "receipts", "reports", "profile"];
   const page = pages.includes(name) ? name : name === "client" ? "clients" : "dashboard";
 
   try {

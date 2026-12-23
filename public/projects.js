@@ -59,6 +59,7 @@ const L = text[lang];
 let currentUser;
 let clients = [];
 let invoices = [];
+let receipts = [];
 let projects = [];
 let editingId = null;
 let highlightId = null;
@@ -68,15 +69,17 @@ export async function show(user, projectId) {
   editingId = null;
   highlightId = projectId || null;
 
-  const [clientSnap, invoiceSnap, projectSnap] = await Promise.all([
+  const [clientSnap, invoiceSnap, projectSnap, receiptSnap] = await Promise.all([
     getDocs(query(collection(db, "clients"), where("userId", "==", user.uid))),
     getDocs(query(collection(db, "invoices"), where("userId", "==", user.uid))),
-    getDocs(query(collection(db, "projects"), where("userId", "==", user.uid)))
+    getDocs(query(collection(db, "projects"), where("userId", "==", user.uid))),
+    getDocs(query(collection(db, "receipts"), where("userId", "==", user.uid)))
   ]);
 
   clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   invoices = invoiceSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   projects = projectSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  receipts = receiptSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   projects.sort((a, b) => (a.deadline || "").localeCompare(b.deadline || ""));
 
   showPage();
@@ -91,15 +94,19 @@ async function loadProjects() {
 }
 
 function paidOf(project) {
-  return invoices
+  const fromInvoices = invoices
     .filter((i) => i.projectId === project.id && i.status === "Paid")
     .reduce((total, i) => total + Number(i.amount), 0);
+  const advances = receipts
+    .filter((r) => r.projectId === project.id && !r.invoiceId)
+    .reduce((total, r) => total + Number(r.amount), 0);
+  return fromInvoices + advances;
 }
 
 function paymentOf(project) {
-  const list = invoices.filter((i) => i.projectId === project.id);
-  if (list.length === 0) return "none";
+  const hasInvoices = invoices.some((i) => i.projectId === project.id);
   const paid = paidOf(project);
+  if (!hasInvoices && paid === 0) return "none";
   if (paid >= totalOf(project)) return "Paid";
   return paid > 0 ? "Partial" : "Unpaid";
 }

@@ -3,7 +3,7 @@ import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/f
 import { $, startApp, setActive, quickApp } from "./shell.js";
 
 // Pages that already run inside the single page. The others still open as normal pages.
-const converted = ["dashboard", "clients", "client", "quotes", "projects", "invoices", "reports", "profile"];
+const converted = ["dashboard", "clients", "client", "quotes", "projects", "invoices", "receipts", "reports", "profile"];
 
 const navFor = {
   dashboard: "dashboard",
@@ -13,6 +13,7 @@ const navFor = {
   invoices: "invoices",
   quotes: "quotes",
   reports: "reports",
+  receipts: "receipts",
   profile: "profile"
 };
 
