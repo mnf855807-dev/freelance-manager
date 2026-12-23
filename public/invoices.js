@@ -1,64 +1,430 @@
-import { auth, db } from "./firebase-config.js";
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { db } from "./firebase-config.js";
 import {
   collection,
   addDoc,
   getDocs,
+  getDoc,
   deleteDoc,
   updateDoc,
-  getDoc,
   doc,
   query,
   where
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   $, t, lang, icon, escapeHtml, number, moneyText, dateText, badge, empty,
-  heading, field, selectField, startShell, showToast, userName
+  heading, showToast, userName, totalOf, addressLines
 } from "./shell.js";
-
-import { totalOf, addressLines } from "./shell.js";
 
 const text = {
   en: {
     over: (remaining) => "This is more than the project price. Only " + remaining + " remaining on this project.",
     full: "This project is already fully invoiced.",
-    search: "Search by project or client...",
-    pickProject: "Choose a project from the list.",
-    remaining: "Remaining",
-    noProjectMatch: "No matching projects",
     method: "Payment method",
-    methods: { "Cash": "Cash", "Bank transfer": "Bank transfer", "Card": "Card", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "Other" }
+    methods: { "Cash": "Cash", "Bank transfer": "Bank transfer", "Card": "Card", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "Other" },
+    invoiceNumber: "Invoice number",
+    auto: "Automatic",
+    date: "Date",
+    type: "Type",
+    credit: "Credit",
+    cash: "Cash",
+    client: "Client",
+    projectDetails: "Project details",
+    projectName: "Project name",
+    description: "Description",
+    descPlaceholder: "e.g. Design and development",
+    amount: "Amount (SAR)",
+    subtotal: "Amount",
+    taxRate: "Tax (%)",
+    tax: "Tax",
+    total: "Total",
+    saveInvoice: "Save invoice",
+    clear: "New",
+    remainingHint: (remaining) => "Remaining on this project: " + remaining,
+    search: "Search invoices...",
+    allStatuses: "All statuses",
+    from: "Due from",
+    to: "Due to",
+    noMatch: "No matching invoices",
+    noMatchText: "Try a different search or filter."
   },
   ar: {
     over: (remaining) => "هذا المبلغ يتجاوز سعر المشروع. المتبقي على هذا المشروع " + remaining + " فقط.",
     full: "تمت فوترة هذا المشروع بالكامل.",
-    search: "ابحث باسم المشروع أو العميل...",
-    pickProject: "اختر مشروعاً من القائمة.",
-    remaining: "المتبقي",
-    noProjectMatch: "لا توجد مشاريع مطابقة",
     method: "طريقة الدفع",
-    methods: { "Cash": "نقداً", "Bank transfer": "تحويل بنكي", "Card": "بطاقة", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "أخرى" }
+    methods: { "Cash": "نقداً", "Bank transfer": "تحويل بنكي", "Card": "بطاقة", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "أخرى" },
+    invoiceNumber: "رقم الفاتورة",
+    auto: "تلقائي",
+    date: "التاريخ",
+    type: "النوع",
+    credit: "آجل",
+    cash: "نقداً",
+    client: "العميل",
+    projectDetails: "تفاصيل المشروع",
+    projectName: "اسم المشروع",
+    description: "البيان",
+    descPlaceholder: "مثال: التصميم والتطوير",
+    amount: "المبلغ (ر.س)",
+    subtotal: "المبلغ",
+    taxRate: "الضريبة (%)",
+    tax: "الضريبة",
+    total: "الإجمالي",
+    saveInvoice: "حفظ الفاتورة",
+    clear: "جديد",
+    remainingHint: (remaining) => "المتبقي على هذا المشروع: " + remaining,
+    search: "ابحث عن الفواتير...",
+    allStatuses: "كل الحالات",
+    from: "الاستحقاق من",
+    to: "الاستحقاق إلى",
+    noMatch: "لا توجد فواتير مطابقة",
+    noMatchText: "جرّب بحثاً أو فلتراً آخر."
   }
 };
 const L = text[lang];
 
-const S = lang === "ar"
-  ? {
-      searchInvoices: "ابحث عن الفواتير...",
-      allStatuses: "كل الحالات",
-      from: "الاستحقاق من",
-      to: "الاستحقاق إلى",
-      noMatch: "لا توجد فواتير مطابقة",
-      noMatchText: "جرّب بحثاً أو فلتراً آخر."
+let currentUser;
+let clients = [];
+let projects = [];
+let invoices = [];
+let profile = {};
+let editingId = null;
+let highlightId = null;
+
+export async function show(user, invoiceId) {
+  currentUser = user;
+  editingId = null;
+  highlightId = invoiceId || null;
+
+  const [projectSnap, clientSnap, invoiceSnap, profileSnap] = await Promise.all([
+    getDocs(query(collection(db, "projects"), where("userId", "==", user.uid))),
+    getDocs(query(collection(db, "clients"), where("userId", "==", user.uid))),
+    getDocs(query(collection(db, "invoices"), where("userId", "==", user.uid))),
+    getDoc(doc(db, "profiles", user.uid)).catch(() => null)
+  ]);
+
+  projects = projectSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  invoices = invoiceSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  invoices.sort((a, b) => (b.dueDate || "").localeCompare(a.dueDate || ""));
+  profile = profileSnap && profileSnap.exists() ? profileSnap.data() : {};
+  clients.sort((a, b) => a.name.localeCompare(b.name));
+
+  showPage();
+}
+
+async function loadInvoices() {
+  const q = query(collection(db, "invoices"), where("userId", "==", currentUser.uid));
+  const snapshot = await getDocs(q);
+  invoices = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+  invoices.sort((a, b) => (b.dueDate || "").localeCompare(a.dueDate || ""));
+  showPage();
+}
+
+function round(value) {
+  return Math.round(value * 100) / 100;
+}
+
+function localDate(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+function invoiceCode(inv) {
+  return "INV-" + inv.id.slice(0, 4).toUpperCase();
+}
+
+function totalOfInvoice(inv) {
+  return inv.total != null ? Number(inv.total) : Number(inv.amount);
+}
+
+function typeLabel(type) {
+  return type === "Cash" ? L.cash : L.credit;
+}
+
+function remainingFor(projectId, ignoreId) {
+  const project = projects.find((p) => p.id === projectId);
+  const others = invoices
+    .filter((i) => i.projectId === projectId && i.id !== ignoreId)
+    .reduce((total, i) => total + Number(i.amount), 0);
+  return totalOf(project) - others;
+}
+
+function formHtml(editing) {
+  const clientOptions = clients.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
+  const methodOptions = Object.keys(L.methods).map((key) => `<option value="${key}">${L.methods[key]}</option>`).join("");
+  const noProjects = projects.length === 0;
+
+  return `
+    <section class="panel doc-form">
+      <div class="doc-title">
+        <h2>${editing ? t("editInvoice") : t("addInvoice")}</h2>
+        <span class="doc-number">${editing ? invoiceCode(editing) : L.auto}</span>
+      </div>
+      <form id="invoiceForm">
+        <div class="doc-box">
+          <div class="doc-grid">
+            <div class="field">
+              <label>${L.invoiceNumber}</label>
+              <input type="text" readonly value="${editing ? invoiceCode(editing) : L.auto}">
+            </div>
+            <div class="field">
+              <label for="issueDate">${L.date}</label>
+              <input id="issueDate" name="issueDate" type="date" required>
+            </div>
+            <div class="field">
+              <label for="clientId">${L.client}</label>
+              <select id="clientId" name="clientId" required>
+                <option value="">${t("selectClient")}</option>
+                ${clientOptions}
+              </select>
+            </div>
+            <div class="field">
+              <label for="invoiceType">${L.type}</label>
+              <select id="invoiceType" name="type">
+                <option value="Credit">${L.credit}</option>
+                <option value="Cash">${L.cash}</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="dueDate">${t("dueDate")}</label>
+              <input id="dueDate" name="dueDate" type="date" required>
+            </div>
+            <div class="field">
+              <label for="invoiceMethod">${L.method}</label>
+              <select id="invoiceMethod" name="method">${methodOptions}</select>
+            </div>
+          </div>
+        </div>
+
+        <div class="doc-box">
+          <h3>${L.projectDetails}</h3>
+          <div class="doc-lines-head">
+            <span>${L.projectName}</span>
+            <span>${L.description}</span>
+            <span>${L.amount}</span>
+          </div>
+          <div class="doc-line">
+            <div class="field">
+              <select id="projectId" name="projectId" required>
+                <option value="">${t("selectProject")}</option>
+              </select>
+            </div>
+            <div class="field">
+              <input id="description" name="description" type="text" maxlength="150" placeholder="${escapeHtml(L.descPlaceholder)}">
+            </div>
+            <div class="field">
+              <input id="amount" name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00">
+            </div>
+          </div>
+          <p class="form-note" id="remainingNote"></p>
+        </div>
+
+        <div class="doc-totals">
+          <div class="doc-total-box"><span>${L.subtotal}</span><strong id="subAmount">0.00</strong></div>
+          <div class="field">
+            <label for="taxRate">${L.taxRate}</label>
+            <input id="taxRate" name="taxRate" type="number" min="0" max="100" step="0.01" value="0">
+          </div>
+          <div class="doc-total-box"><span>${L.tax}</span><strong id="taxAmount">0.00</strong></div>
+          <div class="doc-total-box"><span>${L.total}</span><strong id="totalAmount">0.00</strong></div>
+        </div>
+
+        ${noProjects ? `<div class="form-note">${t("needProject")}</div>` : ""}
+        <div class="form-note error" id="invoiceError" hidden></div>
+
+        <div class="doc-actions">
+          <button class="button primary" type="submit" ${noProjects ? "disabled" : ""}>${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : L.saveInvoice}</button>
+          <button class="button" type="button" id="clearForm">${editing ? t("cancel") : L.clear}</button>
+          ${editing ? `<button class="button" type="button" id="pdfNow">${icon("file", 15)} ${t("pdf")}</button>` : ""}
+        </div>
+      </form>
+    </section>
+  `;
+}
+
+function showPage() {
+  if (!location.hash.startsWith("#invoices")) return;
+
+  const editing = invoices.find((i) => i.id === editingId);
+
+  const rows = invoices.map((inv, i) => {
+    const project = projects.find((p) => p.id === inv.projectId);
+    const isPaid = inv.status === "Paid";
+    const clientName = project ? project.clientName : "";
+    const projectTitle = project ? project.title : inv.projectTitle;
+    const tax = Number(inv.tax || 0);
+    const searchText = (
+      projectTitle + " " + clientName + " " + invoiceCode(inv) + " " + inv.status + " " + inv.dueDate + " " +
+      inv.amount + " " + (inv.method || "") + " " + (L.methods[inv.method] || "") + " " +
+      (inv.type || "") + " " + typeLabel(inv.type) + " " + (inv.description || "")
+    ).toLowerCase();
+
+    return `
+      <tr id="invoice-${inv.id}" data-text="${escapeHtml(searchText)}" data-status="${escapeHtml(inv.status)}" data-date="${escapeHtml(inv.dueDate || "")}">
+        <td>
+          <div class="table-project">
+            <span class="project-symbol ${i % 3 === 1 ? "blue" : i % 3 === 2 ? "amber" : ""}">${icon("file", 15)}</span>
+            <div>
+              <strong>${escapeHtml(projectTitle)}</strong>
+              <div class="row-main"><small>#${invoiceCode(inv)} · ${typeLabel(inv.type)}</small></div>
+              ${inv.description ? `<div class="row-main"><small>${escapeHtml(inv.description)}</small></div>` : ""}
+            </div>
+          </div>
+        </td>
+        <td>${escapeHtml(clientName || "—")}</td>
+        <td class="amount">${moneyText(totalOfInvoice(inv))}${tax ? `<div class="row-main"><small>${L.tax} ${moneyText(tax)}</small></div>` : ""}</td>
+        <td>${dateText(inv.dueDate)}</td>
+        <td>${badge(inv.status)}${inv.method ? `<div class="row-main"><small>${escapeHtml(L.methods[inv.method] || inv.method)}</small></div>` : ""}</td>
+        <td>
+          <div class="actions">
+            <button class="button ghost small" data-action="pdf" data-id="${inv.id}">${t("pdf")}</button>
+            <button class="button ghost small" data-action="toggle" data-id="${inv.id}">${t(isPaid ? "markUnpaid" : "markPaid")}</button>
+            <button class="button ghost small" data-action="edit" data-id="${inv.id}">${t("edit")}</button>
+            <button class="button ghost small danger" data-action="delete" data-id="${inv.id}" aria-label="${t("delete")}">${icon("trash", 15)}</button>
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join("");
+
+  const filters = `
+    <div class="filters">
+      <div class="field">
+        <label for="invoiceStatusFilter">${t("status")}</label>
+        <select id="invoiceStatusFilter">
+          <option value="">${L.allStatuses}</option>
+          <option value="Paid">${t("paid")}</option>
+          <option value="Unpaid">${t("unpaid")}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="invoiceFrom">${L.from}</label>
+        <input id="invoiceFrom" type="date">
+      </div>
+      <div class="field">
+        <label for="invoiceTo">${L.to}</label>
+        <input id="invoiceTo" type="date">
+      </div>
+    </div>
+  `;
+
+  const list = invoices.length
+    ? filters + `<div class="table-wrap">
+         <table class="data-table">
+           <thead>
+             <tr><th>${t("invoice")}</th><th>${t("client")}</th><th>${t("amount")}</th><th>${t("dueDate")}</th><th>${t("status")}</th><th>${t("actions")}</th></tr>
+           </thead>
+           <tbody>${rows}</tbody>
+         </table>
+       </div>
+       <div id="noMatch" hidden>
+         <div class="empty-state">
+           <div class="empty-icon">${icon("search", 20)}</div>
+           <strong>${L.noMatch}</strong>
+           <p>${L.noMatchText}</p>
+         </div>
+       </div>`
+    : empty("noInvoices", "noInvoicesText", "invoices");
+
+  $("#mainContent").innerHTML = `
+    ${heading(t("invoicesHeading"), t("invoicesSub"))}
+    ${formHtml(editing)}
+    <section class="panel">
+      <div class="list-tools">
+        <h2>${t("allInvoices")} <span class="count-pill" id="invoiceCount">${number(invoices.length)}</span></h2>
+        <div class="search-wrap">
+          ${icon("search", 15)}
+          <input class="search-input" id="invoiceSearch" type="search" placeholder="${L.search}">
+        </div>
+      </div>
+      ${list}
+    </section>
+  `;
+
+  setupForm(editing);
+
+  if (invoices.length) {
+    ["invoiceSearch", "invoiceStatusFilter", "invoiceFrom", "invoiceTo"].forEach((id) => {
+      $("#" + id).oninput = filterInvoices;
+    });
+  } else {
+    $("#invoiceSearch").disabled = true;
+  }
+
+  document.querySelectorAll("button[data-action]").forEach((button) => {
+    button.onclick = () => handleAction(button.dataset.action, button.dataset.id);
+  });
+
+  if (highlightId) {
+    const row = document.getElementById("invoice-" + highlightId);
+    highlightId = null;
+    if (row) {
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      row.classList.add("row-highlight");
     }
-  : {
-      searchInvoices: "Search invoices...",
-      allStatuses: "All statuses",
-      from: "Due from",
-      to: "Due to",
-      noMatch: "No matching invoices",
-      noMatchText: "Try a different search or filter."
-    };
+  }
+}
+
+function setupForm(editing) {
+  $("#issueDate").value = localDate();
+  $("#dueDate").value = localDate(14);
+
+  $("#invoiceForm").onsubmit = saveInvoice;
+  $("#invoiceForm").oninput = () => {
+    $("#invoiceError").hidden = true;
+  };
+
+  $("#clientId").onchange = () => fillProjects("");
+  $("#projectId").onchange = updateNote;
+  $("#amount").oninput = recalc;
+  $("#taxRate").oninput = recalc;
+
+  $("#clearForm").onclick = () => {
+    editingId = null;
+    showPage();
+  };
+
+  if (editing) {
+    const project = projects.find((p) => p.id === editing.projectId);
+    $("#clientId").value = project ? project.clientId : "";
+    fillProjects(editing.projectId);
+    $("#description").value = editing.description || "";
+    $("#amount").value = editing.amount;
+    $("#issueDate").value = editing.issueDate || editing.dueDate || localDate();
+    $("#dueDate").value = editing.dueDate || localDate();
+    $("#invoiceType").value = editing.type || "Credit";
+    $("#invoiceMethod").value = editing.method || "Cash";
+    $("#taxRate").value = editing.taxRate || 0;
+    $("#pdfNow").onclick = () => downloadPdf(editing);
+  }
+
+  recalc();
+}
+
+function fillProjects(selectedId) {
+  const clientId = $("#clientId").value;
+  const list = projects.filter((p) => p.clientId === clientId);
+  const options = list.map((p) => `<option value="${p.id}">${escapeHtml(p.title)}</option>`).join("");
+
+  $("#projectId").innerHTML = `<option value="">${t("selectProject")}</option>` + options;
+  $("#projectId").value = selectedId;
+  updateNote();
+}
+
+function updateNote() {
+  const projectId = $("#projectId").value;
+  $("#remainingNote").textContent = projectId ? L.remainingHint(moneyText(remainingFor(projectId, editingId))) : "";
+}
+
+function recalc() {
+  const amount = Number($("#amount").value) || 0;
+  const rate = Number($("#taxRate").value) || 0;
+  const tax = round((amount * rate) / 100);
+
+  $("#subAmount").textContent = amount.toFixed(2);
+  $("#taxAmount").textContent = tax.toFixed(2);
+  $("#totalAmount").textContent = round(amount + tax).toFixed(2);
+}
 
 function filterInvoices() {
   const searchText = $("#invoiceSearch").value.trim().toLowerCase();
@@ -83,219 +449,6 @@ function filterInvoices() {
   $("#noMatch").hidden = visible !== 0;
 }
 
-let currentUser;
-let clients = [];
-let profile = {};
-let projects = [];
-let invoices = [];
-let editingId = null;
-let highlightId = null;
-
-export async function show(user, invoiceId) {
-  highlightId = invoiceId || null;
-  currentUser = user;
-  editingId = null;
-
-  const [projectSnap, clientSnap, invoiceSnap, profileSnap] = await Promise.all([
-    getDocs(query(collection(db, "projects"), where("userId", "==", user.uid))),
-    getDocs(query(collection(db, "clients"), where("userId", "==", user.uid))),
-    getDocs(query(collection(db, "invoices"), where("userId", "==", user.uid))),
-    getDoc(doc(db, "profiles", user.uid)).catch(() => null)
-  ]);
-
-  projects = projectSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  clients = clientSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  invoices = invoiceSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  invoices.sort((a, b) => (b.dueDate || "").localeCompare(a.dueDate || ""));
-  profile = profileSnap && profileSnap.exists() ? profileSnap.data() : {};
-
-  showPage();
-}
-
-async function loadInvoices() {
-  const q = query(collection(db, "invoices"), where("userId", "==", currentUser.uid));
-  const snapshot = await getDocs(q);
-  invoices = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-  invoices.sort((a, b) => (b.dueDate || "").localeCompare(a.dueDate || ""));
-  showPage();
-}
-
-function remainingFor(projectId, ignoreId) {
-  const project = projects.find((p) => p.id === projectId);
-  const others = invoices
-    .filter((i) => i.projectId === projectId && i.id !== ignoreId)
-    .reduce((total, i) => total + Number(i.amount), 0);
-    return totalOf(project) - others;
-}
-
-function showPage() {
-  if (!location.hash.startsWith("#invoices")) return;
-  const editing = invoices.find((i) => i.id === editingId);
-
-  const rows = invoices.map((inv, i) => {
-    const project = projects.find((p) => p.id === inv.projectId);
-    const isPaid = inv.status === "Paid";
-    const clientName = project ? project.clientName : "";
-    const projectTitle = project ? project.title : inv.projectTitle;
-    const searchText = (projectTitle + " " + clientName + " INV-" + inv.id.slice(0, 4) + " " + inv.status + " " + inv.dueDate + " " + inv.amount + " " + (inv.method || "") + " " + (L.methods[inv.method] || "")).toLowerCase();
-    return `
-      <tr id="invoice-${inv.id}" data-text="${escapeHtml(searchText)}" data-status="${escapeHtml(inv.status)}" data-date="${escapeHtml(inv.dueDate || "")}">
-        <td>
-          <div class="table-project">
-            <span class="project-symbol ${i % 3 === 1 ? "blue" : i % 3 === 2 ? "amber" : ""}">${icon("file", 15)}</span>
-            <div>
-              <strong>${escapeHtml(project ? project.title : inv.projectTitle)}</strong>
-              <div class="row-main"><small>#INV-${escapeHtml(inv.id.slice(0, 4).toUpperCase())}</small></div>
-            </div>
-          </div>
-        </td>
-        <td>${escapeHtml(project ? project.clientName : "—")}</td>
-        <td class="amount">${moneyText(inv.amount)}</td>
-        <td>${dateText(inv.dueDate)}</td>
-        <td>${badge(inv.status)}${inv.method ? `<div class="row-main"><small>${escapeHtml(L.methods[inv.method] || inv.method)}</small></div>` : ""}</td>
-        <td>
-          <div class="actions">
-            <button class="button ghost small" data-action="pdf" data-id="${inv.id}">${t("pdf")}</button>
-            <button class="button ghost small" data-action="toggle" data-id="${inv.id}">${t(isPaid ? "markUnpaid" : "markPaid")}</button>
-            <button class="button ghost small" data-action="edit" data-id="${inv.id}">${t("edit")}</button>
-            <button class="button ghost small danger" data-action="delete" data-id="${inv.id}" aria-label="${t("delete")}">${icon("trash", 15)}</button>
-          </div>
-        </td>
-      </tr>
-    `;
-  }).join("");
-
-  const filters = `
-    <div class="filters">
-      <div class="field">
-        <label for="invoiceStatusFilter">${t("status")}</label>
-        <select id="invoiceStatusFilter">
-          <option value="">${S.allStatuses}</option>
-          <option value="Paid">${t("paid")}</option>
-          <option value="Unpaid">${t("unpaid")}</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="invoiceFrom">${S.from}</label>
-        <input id="invoiceFrom" type="date">
-      </div>
-      <div class="field">
-        <label for="invoiceTo">${S.to}</label>
-        <input id="invoiceTo" type="date">
-      </div>
-    </div>
-  `;
-
-  const list = invoices.length
-    ? filters + `<div class="table-wrap">
-         <table class="data-table">
-           <thead>
-             <tr><th>${t("invoice")}</th><th>${t("client")}</th><th>${t("amount")}</th><th>${t("dueDate")}</th><th>${t("status")}</th><th>${t("actions")}</th></tr>
-           </thead>
-           <tbody>${rows}</tbody>
-         </table>
-       </div>
-       <div id="noMatch" hidden>
-         <div class="empty-state">
-           <div class="empty-icon">${icon("search", 20)}</div>
-           <strong>${S.noMatch}</strong>
-           <p>${S.noMatchText}</p>
-         </div>
-       </div>`
-    : empty("noInvoices", "noInvoicesText", "invoices");
-
-  const projectOptions = projects.map((p) => ({ value: p.id, label: p.title + " (" + p.clientName + ")" }));
-  const noProjects = projects.length === 0;
-
-  $("#mainContent").innerHTML = `
-    ${heading(t("invoicesHeading"), t("invoicesSub"))}
-    <div class="page-layout">
-      <section class="panel">
-        <div class="list-tools">
-          <h2>${t("allInvoices")} <span class="count-pill" id="invoiceCount">${number(invoices.length)}</span></h2>
-          <div class="search-wrap">
-            ${icon("search", 15)}
-            <input class="search-input" id="invoiceSearch" type="search" placeholder="${S.searchInvoices}">
-          </div>
-        </div>
-        ${list}
-      </section>
-      <aside class="panel form-panel">
-        <h2>${editing ? t("editInvoice") : t("addInvoice")}</h2>
-        <p>${t("addInvoiceSub")}</p>
-        <form class="form-grid" id="invoiceForm">
-          <div class="field picker">
-            <label for="projectPicker">${t("project")}</label>
-            <input id="projectPicker" type="text" autocomplete="off" placeholder="${escapeHtml(L.search)}">
-            <input id="projectId" name="projectId" type="hidden">
-            <div class="picker-list" id="projectResults" hidden></div>
-          </div>
-          ${field("amountSar", "amount", "number", "0.00", 'required min="0" step="0.01"')}
-          ${field("dueDate", "dueDate", "date", "", "required")}
-          <div class="field">
-            <label for="invoiceStatus">${t("status")}</label>
-            <select id="invoiceStatus" name="status">
-              <option value="Unpaid">${t("unpaid")}</option>
-              <option value="Paid">${t("paid")}</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="invoiceMethod">${L.method}</label>
-            <select id="invoiceMethod" name="method">
-              ${Object.keys(L.methods).map((key) => `<option value="${key}">${L.methods[key]}</option>`).join("")}
-            </select>
-          </div>
-          <div class="form-note error" id="invoiceError" hidden></div>
-          <button class="button primary" type="submit" ${noProjects ? "disabled" : ""}>${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : t("saveInvoice")}</button>
-          ${editing ? `<button class="button" type="button" id="cancelEdit">${t("cancel")}</button>` : ""}
-        </form>
-      </aside>
-    </div>
-  `;
-
-  $("#invoiceForm").onsubmit = saveInvoice;
-  setupProjectPicker();
-
-
-  if (highlightId) {
-    const row = document.getElementById("invoice-" + highlightId);
-    highlightId = null;
-    if (row) {
-      row.scrollIntoView({ behavior: "smooth", block: "center" });
-      row.classList.add("row-highlight");
-    }
-  }
-  if (invoices.length) {
-    ["invoiceSearch", "invoiceStatusFilter", "invoiceFrom", "invoiceTo"].forEach((id) => {
-      $("#" + id).oninput = filterInvoices;
-    });
-  } else {
-    $("#invoiceSearch").disabled = true;
-  }
-  
-  $("#invoiceForm").oninput = () => {
-    $("#invoiceError").hidden = true;
-  };
-
-  if (editing) {
-    const editedProject = projects.find((p) => p.id === editing.projectId);
-    $("#projectId").value = editing.projectId;
-    $("#projectPicker").value = editedProject ? editedProject.title + " (" + editedProject.clientName + ")" : editing.projectTitle;
-    $("#amount").value = editing.amount;
-    $("#dueDate").value = editing.dueDate;
-    $("#invoiceStatus").value = editing.status;
-    $("#invoiceMethod").value = editing.method || "Cash";
-    $("#cancelEdit").onclick = () => {
-      editingId = null;
-      showPage();
-    };
-  }
-
-  document.querySelectorAll("button[data-action]").forEach((button) => {
-    button.onclick = () => handleAction(button.dataset.action, button.dataset.id);
-  });
-}
-
 async function handleAction(action, id) {
   const inv = invoices.find((i) => i.id === id);
 
@@ -307,7 +460,7 @@ async function handleAction(action, id) {
   if (action === "edit") {
     editingId = id;
     showPage();
-    $("#invoiceForm").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#invoiceForm").scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
 
@@ -334,16 +487,10 @@ async function saveInvoice(event) {
   if (!form.reportValidity()) return;
 
   const values = Object.fromEntries(new FormData(form));
-
-  if (!values.projectId) {
-    const box = $("#invoiceError");
-    box.textContent = L.pickProject;
-    box.hidden = false;
-    return;
-  }
-
   const project = projects.find((p) => p.id === values.projectId);
   const amount = Number(values.amount);
+  const rate = Number(values.taxRate) || 0;
+  const tax = round((amount * rate) / 100);
 
   const remaining = remainingFor(values.projectId, editingId);
   if (amount - remaining > 0.001) {
@@ -353,26 +500,45 @@ async function saveInvoice(event) {
     return;
   }
 
+  const editing = invoices.find((i) => i.id === editingId);
+
+  let status = "Unpaid";
+  if (values.type === "Cash") {
+    status = "Paid";
+  } else if (editing && editing.type !== "Cash") {
+    status = editing.status;
+  }
+
   const data = {
     projectId: values.projectId,
     projectTitle: project.title + " (" + project.clientName + ")",
+    description: values.description.trim(),
     amount: amount,
+    taxRate: rate,
+    tax: tax,
+    total: round(amount + tax),
+    issueDate: values.issueDate,
     dueDate: values.dueDate,
-    status: values.status,
-    method: values.method
+    type: values.type,
+    method: values.method,
+    status: status
   };
 
-  if (editingId) {
-    await updateDoc(doc(db, "invoices", editingId), data);
-    editingId = null;
-    await loadInvoices();
-    showToast(t("updated"));
-    return;
-  }
+  try {
+    if (editing) {
+      await updateDoc(doc(db, "invoices", editingId), data);
+      editingId = null;
+      await loadInvoices();
+      showToast(t("updated"));
+      return;
+    }
 
-  await addDoc(collection(db, "invoices"), { ...data, userId: currentUser.uid });
-  await loadInvoices();
-  showToast(t("addedInvoice"));
+    await addDoc(collection(db, "invoices"), { ...data, userId: currentUser.uid });
+    await loadInvoices();
+    showToast(t("addedInvoice"));
+  } catch (error) {
+    showToast(error.message);
+  }
 }
 
 function downloadPdf(inv) {
@@ -381,10 +547,13 @@ function downloadPdf(inv) {
 
   const project = projects.find((p) => p.id === inv.projectId);
   const client = project ? clients.find((c) => c.id === project.clientId) : null;
-  const invoiceNo = "INV-" + inv.id.slice(0, 6).toUpperCase();
+  const invoiceNo = invoiceCode(inv);
   const isPaid = inv.status === "Paid";
-  const amount = Number(inv.amount).toFixed(2) + " SAR";
-  const today = new Date().toISOString().slice(0, 10);
+  const subtotal = Number(inv.amount);
+  const tax = Number(inv.tax || 0);
+  const total = totalOfInvoice(inv);
+  const issued = inv.issueDate || localDate();
+  const typeText = inv.type === "Cash" ? "Cash invoice" : "Credit invoice";
 
   const businessName = profile.businessName || userName(currentUser);
   const contactEmail = profile.email || currentUser.email;
@@ -416,8 +585,9 @@ function downloadPdf(inv) {
   pdf.text("INVOICE", titleX, 28);
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(11);
-  pdf.text("#" + invoiceNo, 190, 22, { align: "right" });
-  pdf.text("Issued " + today, 190, 30, { align: "right" });
+  pdf.text("#" + invoiceNo, 190, 20, { align: "right" });
+  pdf.text("Issued " + issued, 190, 28, { align: "right" });
+  pdf.text(typeText, 190, 36, { align: "right" });
 
   // Billed to / From
   pdf.setTextColor(...gray);
@@ -446,7 +616,7 @@ function downloadPdf(inv) {
 
   // Details boxes
   const boxes = [
-    ["ISSUE DATE", today, dark],
+    ["ISSUE DATE", issued, dark],
     ["DUE DATE", inv.dueDate || "-", dark],
     ["STATUS", isPaid ? "PAID" : "UNPAID", isPaid ? green : red]
   ];
@@ -478,51 +648,67 @@ function downloadPdf(inv) {
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(11);
   const title = project ? project.title : inv.projectTitle;
-  pdf.text(pdf.splitTextToSize(title, 110), 25, 153);
-  pdf.text(amount, 185, 153, { align: "right" });
+  const descLines = pdf.splitTextToSize(title + (inv.description ? "\n" + inv.description : ""), 110);
+  pdf.text(descLines, 25, 153);
+  pdf.text(subtotal.toFixed(2) + " SAR", 185, 153, { align: "right" });
 
+  const lineY = 153 + descLines.length * 5.5 + 4;
   pdf.setDrawColor(229, 231, 235);
-  pdf.line(20, 162, 190, 162);
+  pdf.line(20, lineY, 190, lineY);
 
-  // Payment method
+  // Payment method (left) and totals (right)
+  let ty = lineY + 12;
+
   if (inv.method) {
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(10);
     pdf.setTextColor(...gray);
-    pdf.text("Payment method", 20, 174);
+    pdf.text("Payment method", 20, ty);
     pdf.setFont("helvetica", "bold");
     pdf.setTextColor(...dark);
-    pdf.text(inv.method, 20, 181);
-    pdf.setFont("helvetica", "normal");
+    pdf.text(inv.method, 20, ty + 7);
   }
 
-  // Totals
+  pdf.setFont("helvetica", "normal");
   pdf.setFontSize(10);
   pdf.setTextColor(...gray);
-  pdf.text("Subtotal", 130, 174);
-  pdf.text(amount, 190, 174, { align: "right" });
-  pdf.text("Paid", 130, 182);
-  pdf.text(isPaid ? amount : "0.00 SAR", 190, 182, { align: "right" });
+  pdf.text("Subtotal", 130, ty);
+  pdf.text(subtotal.toFixed(2) + " SAR", 190, ty, { align: "right" });
+  ty += 8;
+
+  if (tax > 0) {
+    pdf.text("Tax (" + Number(inv.taxRate || 0) + "%)", 130, ty);
+    pdf.text(tax.toFixed(2) + " SAR", 190, ty, { align: "right" });
+    ty += 8;
+    pdf.text("Total", 130, ty);
+    pdf.text(total.toFixed(2) + " SAR", 190, ty, { align: "right" });
+    ty += 8;
+  }
+
+  pdf.text("Paid", 130, ty);
+  pdf.text(isPaid ? total.toFixed(2) + " SAR" : "0.00 SAR", 190, ty, { align: "right" });
+  ty += 8;
 
   pdf.setFillColor(...purple);
-  pdf.roundedRect(125, 190, 65, 16, 3, 3, "F");
+  pdf.roundedRect(125, ty, 65, 16, 3, 3, "F");
   pdf.setTextColor(255, 255, 255);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(9);
-  pdf.text("BALANCE DUE", 130, 200);
+  pdf.text("BALANCE DUE", 130, ty + 10);
   pdf.setFontSize(12);
-  pdf.text(isPaid ? "0.00 SAR" : amount, 186, 200, { align: "right" });
+  pdf.text(isPaid ? "0.00 SAR" : total.toFixed(2) + " SAR", 186, ty + 10, { align: "right" });
+  ty += 30;
 
   // Payment details
-  if (profile.paymentNote) {
+  if (profile.paymentNote && ty < 245) {
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(9);
     pdf.setTextColor(...gray);
-    pdf.text("PAYMENT DETAILS", 20, 222);
+    pdf.text("PAYMENT DETAILS", 20, ty);
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(10);
     pdf.setTextColor(...dark);
-    pdf.text(pdf.splitTextToSize(profile.paymentNote, 170), 20, 230);
+    pdf.text(pdf.splitTextToSize(profile.paymentNote, 170), 20, ty + 8);
   }
 
   // Footer
@@ -535,50 +721,4 @@ function downloadPdf(inv) {
   pdf.text(businessName, 105, 286, { align: "center" });
 
   pdf.save(invoiceNo + ".pdf");
-}
-function setupProjectPicker() {
-  const input = $("#projectPicker");
-  const hidden = $("#projectId");
-  const list = $("#projectResults");
-
-  function showResults() {
-    const text = input.value.trim().toLowerCase();
-    const found = projects
-      .filter((p) => (p.title + " " + p.clientName).toLowerCase().includes(text))
-      .slice(0, 8);
-
-    list.innerHTML = found.length
-      ? found.map((p) => `
-          <div class="picker-item" data-id="${p.id}">
-            <strong>${escapeHtml(p.title)}</strong>
-            <small>${escapeHtml(p.clientName)} · ${L.remaining} ${moneyText(remainingFor(p.id, editingId))}</small>
-          </div>
-        `).join("")
-      : `<div class="picker-empty">${L.noProjectMatch}</div>`;
-
-    list.hidden = false;
-  }
-
-  input.oninput = () => {
-    hidden.value = "";
-    showResults();
-  };
-
-  input.onfocus = showResults;
-
-  input.onblur = () => {
-    list.hidden = true;
-  };
-
-  list.onmousedown = (event) => {
-    event.preventDefault();
-    const item = event.target.closest(".picker-item");
-    if (!item) return;
-
-    const project = projects.find((p) => p.id === item.dataset.id);
-    hidden.value = project.id;
-    input.value = project.title + " (" + project.clientName + ")";
-    list.hidden = true;
-    $("#invoiceError").hidden = true;
-  };
 }
