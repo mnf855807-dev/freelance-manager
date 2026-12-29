@@ -6,12 +6,14 @@ export function buildLedger(projects, invoices, receipts) {
       const project = projects.find((p) => p.id === inv.projectId);
       const ref = "INV-" + inv.id.slice(0, 4).toUpperCase();
       const title = project ? project.title : inv.projectTitle;
+      const total = inv.total != null ? Number(inv.total) : Number(inv.amount);
+      const date = inv.issueDate || inv.dueDate || "";
   
-      rows.push({ date: inv.dueDate || "", order: 0, ref, kind: "invoice", description: title, debit: Number(inv.amount), credit: 0 });
+      rows.push({ date, order: 0, ref, kind: "invoice", description: title, debit: total, credit: 0 });
   
       // An invoice marked paid by hand (no receipt) counts as a payment
       if (inv.status === "Paid" && !receipts.some((r) => r.invoiceId === inv.id)) {
-        rows.push({ date: inv.dueDate || "", order: 1, ref, kind: "payment", description: title, debit: 0, credit: Number(inv.amount) });
+        rows.push({ date, order: 1, ref, kind: "payment", description: title, debit: 0, credit: total });
       }
     });
   

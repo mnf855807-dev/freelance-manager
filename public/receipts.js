@@ -152,8 +152,12 @@ function receiptCode(no) {
 }
 
 function invoiceCode(inv) {
-  return "#INV-" + inv.id.slice(0, 4).toUpperCase();
-}
+    return "#INV-" + inv.id.slice(0, 4).toUpperCase();
+  }
+  
+  function invoiceTotal(inv) {
+    return inv.total != null ? Number(inv.total) : Number(inv.amount);
+  }
 
 function accountLabel(account) {
   if (account === "Bank") return L.bank;
@@ -418,7 +422,7 @@ function fillInvoices(row) {
 
   row.querySelector(".line-invoice").innerHTML =
     `<option value="">${L.noInvoice}</option>` +
-    unpaid.map((i) => `<option value="${i.id}">${invoiceCode(i)} — ${moneyText(i.amount)}</option>`).join("");
+    unpaid.map((i) => `<option value="${i.id}">${invoiceCode(i)} — ${moneyText(invoiceTotal(i))}</option>`).join("");
 
   syncAmount(row);
 }
@@ -428,7 +432,7 @@ function syncAmount(row) {
   const amount = row.querySelector(".line-amount");
 
   if (invoice) {
-    amount.value = invoice.amount;
+    amount.value = invoiceTotal(invoice);
     amount.readOnly = true;
   } else {
     if (amount.readOnly) amount.value = "";
@@ -522,7 +526,7 @@ async function saveVoucher(event) {
         projectTitle: project.title,
         invoiceId: invoice ? invoice.id : "",
         invoiceLabel: invoice ? invoiceCode(invoice) : "",
-        amount: invoice ? Number(invoice.amount) : line.amount,
+        amount: invoice ? invoiceTotal(invoice) : line.amount,
         date: values.date,
         method: values.method,
         account: values.account,

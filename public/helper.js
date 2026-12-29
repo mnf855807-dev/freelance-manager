@@ -186,7 +186,7 @@ function list(items) {
 }
 
 function sum(invoices) {
-  return invoices.reduce((total, i) => total + Number(i.amount), 0);
+  return invoices.reduce((total, i) => total + Number(i.total != null ? i.total : i.amount), 0);
 }
 
 function today() {
@@ -195,7 +195,7 @@ function today() {
 }
 
 function invoiceLines(invoices) {
-  return invoices.map((i) => escapeHtml(i.projectTitle) + " — " + moneyText(i.amount) + " (" + L.due + " " + dateText(i.dueDate) + ")");
+  return invoices.map((i) => escapeHtml(i.projectTitle) + " — " + moneyText(i.total != null ? i.total : i.amount) + " (" + L.due + " " + dateText(i.dueDate) + ")");
 }
 
 function projectLines(projects) {

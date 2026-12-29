@@ -194,8 +194,16 @@ function monthKey() {
 }
 
 function sum(list) {
-  return list.reduce((total, i) => total + Number(i.amount), 0);
-}
+    return list.reduce((total, i) => total + Number(i.amount), 0);
+  }
+  
+  function invTotal(inv) {
+    return inv.total != null ? Number(inv.total) : Number(inv.amount);
+  }
+  
+  function sumTotals(list) {
+    return list.reduce((total, i) => total + invTotal(i), 0);
+  }
 
 function localToday() {
   const d = new Date();
@@ -232,8 +240,8 @@ function group(list, keyOf) {
     const key = keyOf(inv);
     if (!map[key]) map[key] = { name: key, count: 0, invoiced: 0, paid: 0 };
     map[key].count += 1;
-    map[key].invoiced += Number(inv.amount);
-    if (inv.status === "Paid") map[key].paid += Number(inv.amount);
+    map[key].invoiced += invTotal(inv);
+    if (inv.status === "Paid") map[key].paid += invTotal(inv);
   });
 
   return Object.values(map).sort((a, b) => b.invoiced - a.invoiced);
@@ -244,8 +252,8 @@ function reportData() {
     .filter((i) => i.dueDate && i.dueDate.slice(0, 7) === monthKey())
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
-  const invoiced = sum(list);
-  const paid = sum(list.filter((i) => i.status === "Paid"));
+    const invoiced = sumTotals(list);
+    const paid = sumTotals(list.filter((i) => i.status === "Paid"));
 
   return { list, invoiced, paid, unpaid: invoiced - paid };
 }
@@ -362,7 +370,7 @@ function invoiceTable(list) {
       <td>${escapeHtml(projectLabelOf(inv))}</td>
       <td>${dateText(inv.dueDate)}</td>
       <td>${inv.method ? escapeHtml(methodNames[inv.method] || inv.method) : "—"}</td>
-      <td class="amount">${moneyText(inv.amount)}</td>
+      <td class="amount">${moneyText(invTotal(inv))}</td>
       <td>${badge(inv.status)}</td>
     </tr>
   `).join("");
@@ -965,7 +973,7 @@ function downloadMonthly(data, monthReceipts) {
           inv.dueDate,
           "INV-" + inv.id.slice(0, 4).toUpperCase(),
           cut(project ? project.title : inv.projectTitle, 26),
-          Number(inv.amount).toFixed(2),
+          invTotal(inv).toFixed(2),
           inv.status === "Paid" ? "PAID" : "UNPAID"
         ],
         ix,

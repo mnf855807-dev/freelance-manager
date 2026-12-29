@@ -20,7 +20,7 @@ async function getList(name, user) {
 }
 
 function sumAmount(list) {
-  return list.reduce((total, item) => total + Number(item.amount), 0);
+  return list.reduce((total, item) => total + Number(item.total != null ? item.total : item.amount), 0);
 }
 
 function statCard(label, value, foot, iconName, color, isMoney) {
@@ -92,7 +92,7 @@ function invoiceTable(invoices, projects) {
           </div>
         </td>
         <td>${escapeHtml(project ? project.clientName : "—")}</td>
-        <td class="amount">${moneyText(inv.amount)}</td>
+        <td class="amount">${moneyText(inv.total != null ? inv.total : inv.amount)}</td>
         <td>${dateText(inv.dueDate)}</td>
         <td>${badge(inv.status)}</td>
       </tr>
@@ -237,7 +237,7 @@ function overdueBanner(invoices, projects) {
       type: A.invoiceTag,
       date: i.dueDate,
       title: i.projectTitle,
-      detail: moneyText(i.amount),
+      detail: moneyText(i.total != null ? i.total : i.amount),
       link: "#invoices/" + i.id
     })),
     ...lateProjects.map((p) => ({
