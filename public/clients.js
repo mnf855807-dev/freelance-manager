@@ -1,27 +1,55 @@
-import { auth, db } from "./firebase-config.js";
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { db } from "./firebase-config.js";
 import {
   collection,
   addDoc,
   getDocs,
+  getDoc,
   deleteDoc,
   updateDoc,
   doc,
   query,
   where
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { $, t, icon, escapeHtml, number, empty, heading, field, startShell, showToast } from "./shell.js";
-
-import { emailError, phoneError, normalizePhone, readAddress, addressLabels } from "./shell.js";
+import {
+  $, t, lang, icon, escapeHtml, number, empty, heading, field, showToast,
+  emailError, phoneError, normalizePhone, readAddress, addressLabels
+} from "./shell.js";
 import { clientCode, numberClients, nextClientNo } from "./numbers.js";
+
+const text = {
+  en: {
+    vatNumber: "VAT number",
+    vatHint: "Optional. If you enter a VAT number, the national address is required.",
+    vatError: "Please enter a valid VAT number: 15 digits, starting and ending with 3.",
+    addressRequired: "Please complete the national address (building number, street, district, city, postal code and additional number) when a VAT number is entered.",
+    vatShort: "VAT"
+  },
+  ar: {
+    vatNumber: "الرقم الضريبي",
+    vatHint: "اختياري. عند إدخال الرقم الضريبي يصبح العنوان الوطني إجبارياً.",
+    vatError: "يرجى إدخال رقم ضريبي صحيح: 15 رقماً يبدأ وينتهي بالرقم 3.",
+    addressRequired: "يرجى إكمال العنوان الوطني (رقم المبنى، الشارع، الحي، المدينة، الرمز البريدي والرقم الإضافي) عند إدخال الرقم الضريبي.",
+    vatShort: "الرقم الضريبي"
+  }
+};
+const L = text[lang];
 
 let currentUser;
 let clients = [];
 let editingId = null;
+let taxEnabled = false;
 
 export async function show(user) {
   currentUser = user;
   editingId = null;
+
+  try {
+    const profileSnap = await getDoc(doc(db, "profiles", user.uid));
+    taxEnabled = profileSnap.exists() && !!profileSnap.data().taxEnabled;
+  } catch (error) {
+    taxEnabled = false;
+  }
+
   await loadClients();
 }
 
@@ -36,17 +64,18 @@ async function loadClients() {
 
 function showPage() {
   if (!location.hash.startsWith("#clients")) return;
+
   const editing = clients.find((c) => c.id === editingId);
-  const value = (key) => (editing ? 'value="' + escapeHtml(editing[key]) + '"' : "");
+  const value = (key) => (editing ? 'value="' + escapeHtml(editing[key] || "") + '"' : "");
 
   const rows = clients.map((c) => `
-    <tr data-search="${escapeHtml((c.name + " " + c.phone + " " + c.email + " " + clientCode(c)).toLowerCase())}">
+    <tr data-search="${escapeHtml((c.name + " " + c.phone + " " + c.email + " " + clientCode(c) + " " + (c.vatNumber || "")).toLowerCase())}">
       <td>
         <div class="table-project">
           <span class="project-symbol">${escapeHtml(c.name.charAt(0).toUpperCase())}</span>
           <div>
             <a class="client-link" href="#client/${c.id}"><strong>${escapeHtml(c.name)}</strong></a>
-            <div class="row-main"><small>${clientCode(c)}</small></div>
+            <div class="row-main"><small>${clientCode(c)}${c.vatNumber ? " · " + L.vatShort + " " + escapeHtml(c.vatNumber) : ""}</small></div>
           </div>
         </div>
       </td>
@@ -71,6 +100,11 @@ function showPage() {
        <div id="noSearchResults" hidden>${empty("noResults", "noResultsText", "search")}</div>`
     : empty("noClients", "noClientsText", "clients");
 
+  const vatField = taxEnabled
+    ? `${field(L.vatNumber, "vatNumber", "text", "300000000000003", 'maxlength="15" inputmode="numeric" ' + value("vatNumber"))}
+       <small class="form-note">${L.vatHint}</small>`
+    : "";
+
   $("#mainContent").innerHTML = `
     ${heading(t("clientsHeading"), t("clientsSub"))}
     <div class="page-layout">
@@ -91,7 +125,8 @@ function showPage() {
           ${field("fullName", "name", "text", t("namePlaceholder"), 'required maxlength="100" ' + value("name"))}
           ${field("phone", "phone", "tel", "0501234567", 'required maxlength="20" inputmode="tel" ' + value("phone"))}
           ${field("email", "email", "email", t("emailPlaceholder"), 'required maxlength="120" ' + value("email"))}
-                    ${addressBox(editing)}
+          ${vatField}
+          ${addressBox(editing)}
           <button class="button primary" type="submit">${icon(editing ? "check" : "plus", 15)} ${editing ? t("saveChanges") : t("saveClient")}</button>
           ${editing ? `<button class="button" type="button" id="cancelEdit">${t("cancel")}</button>` : ""}
         </form>
@@ -101,6 +136,11 @@ function showPage() {
 
   $("#clientSearch").oninput = filterClients;
   $("#clientForm").onsubmit = saveClient;
+
+  if (taxEnabled) {
+    $("#vatNumber").oninput = syncVatAddress;
+    syncVatAddress();
+  }
 
   if (editing) {
     $("#cancelEdit").onclick = () => {
@@ -112,6 +152,16 @@ function showPage() {
   document.querySelectorAll("button[data-action]").forEach((button) => {
     button.onclick = () => handleAction(button.dataset.action, button.dataset.id);
   });
+}
+
+function syncVatAddress() {
+  const needed = $("#vatNumber").value.trim() !== "";
+
+  ["building", "street", "district", "city", "postal", "additional"].forEach((id) => {
+    $("#" + id).required = needed;
+  });
+
+  if (needed) document.querySelector(".address-box").open = true;
 }
 
 async function handleAction(action, id) {
@@ -130,11 +180,11 @@ async function handleAction(action, id) {
 }
 
 function filterClients() {
-  const text = $("#clientSearch").value.trim().toLowerCase();
+  const textValue = $("#clientSearch").value.trim().toLowerCase();
   let visible = 0;
 
   document.querySelectorAll("tr[data-search]").forEach((row) => {
-    const match = row.dataset.search.includes(text);
+    const match = row.dataset.search.includes(textValue);
     row.hidden = !match;
     if (match) visible++;
   });
@@ -161,15 +211,36 @@ async function saveClient(event) {
     showToast(emailProblem);
     return;
   }
+
   const { address, error: addressProblem } = readAddress(values);
   if (addressProblem) {
     showToast(addressProblem);
     return;
   }
+
+  const editing = clients.find((c) => c.id === editingId);
+
+  let vatNumber = editing ? editing.vatNumber || "" : "";
+  if (taxEnabled) {
+    vatNumber = normalizePhone(values.vatNumber || "");
+
+    if (vatNumber && !/^3\d{13}3$/.test(vatNumber)) {
+      showToast(L.vatError);
+      return;
+    }
+
+    const complete = ["building", "street", "district", "city", "postal", "additional"].every((key) => address[key]);
+    if (vatNumber && !complete) {
+      showToast(L.addressRequired);
+      return;
+    }
+  }
+
   const data = {
     name: values.name.trim(),
     phone: normalizePhone(values.phone),
     email: values.email.trim(),
+    vatNumber: vatNumber,
     address: address
   };
 
@@ -204,6 +275,7 @@ async function updateClient(id, data) {
     }
   }
 }
+
 function addressBox(editing) {
   const address = (editing && editing.address) || {};
   const AL = addressLabels;

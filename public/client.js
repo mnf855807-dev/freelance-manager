@@ -190,7 +190,8 @@ function showClient(client, projects, invoices) {
   const ledger = buildLedger(projects, invoices, receipts);
   const back = lang === "ar" ? "→" : "←";
   const addressText = addressLines(client).join(" · ");
-  const subtitle = escapeHtml(client.phone) + " · " + escapeHtml(client.email) + (addressText ? "<br>" + escapeHtml(addressText) : "");
+  const vatText = client.vatNumber ? (lang === "ar" ? "الرقم الضريبي: " : "VAT: ") + client.vatNumber : "";
+  const subtitle = escapeHtml(client.phone) + " · " + escapeHtml(client.email) + (vatText ? "<br>" + escapeHtml(vatText) : "") + (addressText ? "<br>" + escapeHtml(addressText) : "");
 
   const projectRows = projects.map((p, i) => `
     <tr>
