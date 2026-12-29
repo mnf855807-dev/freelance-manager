@@ -692,3 +692,34 @@ main { max-width: 1540px; margin: 0 auto; padding: 34px var(--page-padding) 42px
     border-bottom: 1px dashed var(--border);
   }
 }
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.check-row input {
+  width: auto;
+  display: inline-block;
+  margin: 0;
+}
+
+.tax-box {
+  padding: 14px;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+}
+
+.tax-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.tax-fields[hidden],
+.doc-totals [hidden] {
+  display: none !important;
+}

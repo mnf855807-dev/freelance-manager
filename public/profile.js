@@ -1,7 +1,9 @@
-import { auth, db } from "./firebase-config.js";
-import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { db } from "./firebase-config.js";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { $, lang, icon, escapeHtml, heading, field, startShell, showToast } from "./shell.js";
+import {
+  $, lang, icon, escapeHtml, heading, field, showToast,
+  emailError, phoneError, normalizePhone
+} from "./shell.js";
 
 const text = {
   en: {
@@ -23,7 +25,15 @@ const text = {
     save: "Save profile",
     saved: "Profile saved.",
     logoError: "Please choose an image file.",
-    loadError: "Could not load the profile. Check the Firestore rules."
+    loadError: "Could not load the profile. Check the Firestore rules.",
+    taxTitle: "Tax (VAT)",
+    taxEnabled: "Use tax (VAT)",
+    taxHint: "When on, invoices get a tax field and clients can have a VAT number.",
+    vatNumber: "Company VAT number",
+    vatHint: "15 digits, starts and ends with 3",
+    taxRate: "Default tax rate (%)",
+    vatError: "Please enter a valid VAT number: 15 digits, starting and ending with 3.",
+    rateError: "Please enter a tax rate between 0 and 100."
   },
   ar: {
     title: "الملف التجاري",
@@ -44,12 +54,18 @@ const text = {
     save: "حفظ الملف",
     saved: "تم حفظ الملف.",
     logoError: "يرجى اختيار ملف صورة.",
-    loadError: "تعذّر تحميل الملف. تحقق من قواعد Firestore."
+    loadError: "تعذّر تحميل الملف. تحقق من قواعد Firestore.",
+    taxTitle: "الضريبة",
+    taxEnabled: "استخدام الضريبة (ضريبة القيمة المضافة)",
+    taxHint: "عند التفعيل يظهر حقل الضريبة في الفاتورة، وحقل الرقم الضريبي في بيانات العميل.",
+    vatNumber: "الرقم الضريبي للشركة",
+    vatHint: "15 رقماً، يبدأ وينتهي بالرقم 3",
+    taxRate: "نسبة الضريبة الافتراضية (%)",
+    vatError: "يرجى إدخال رقم ضريبي صحيح: 15 رقماً يبدأ وينتهي بالرقم 3.",
+    rateError: "يرجى إدخال نسبة ضريبة بين 0 و 100."
   }
 };
 const L = text[lang];
-
-import { emailError, phoneError, normalizePhone } from "./shell.js";
 
 let currentUser;
 let profile = {};
@@ -58,24 +74,25 @@ let logoWidth = 0;
 let logoHeight = 0;
 
 export async function show(user) {
-    currentUser = user;
-  
-    try {
-      const snapshot = await getDoc(doc(db, "profiles", user.uid));
-      profile = snapshot.exists() ? snapshot.data() : {};
-    } catch (error) {
-      profile = {};
-      showToast(L.loadError);
-    }
-  
-    logoData = profile.logo || "";
-    logoWidth = profile.logoWidth || 0;
-    logoHeight = profile.logoHeight || 0;
-    showPage();
+  currentUser = user;
+
+  try {
+    const snapshot = await getDoc(doc(db, "profiles", user.uid));
+    profile = snapshot.exists() ? snapshot.data() : {};
+  } catch (error) {
+    profile = {};
+    showToast(L.loadError);
   }
 
-  function showPage() {
-    if (!location.hash.startsWith("#profile")) return;
+  logoData = profile.logo || "";
+  logoWidth = profile.logoWidth || 0;
+  logoHeight = profile.logoHeight || 0;
+  showPage();
+}
+
+function showPage() {
+  if (!location.hash.startsWith("#profile")) return;
+
   $("#mainContent").innerHTML = `
     ${heading(L.title, L.subtitle)}
     <section class="panel form-panel" style="max-width:560px">
@@ -89,6 +106,20 @@ export async function show(user) {
           <label for="paymentNote">${L.paymentNote}</label>
           <textarea id="paymentNote" name="paymentNote" rows="3" maxlength="300" placeholder="${escapeHtml(L.paymentPlaceholder)}"></textarea>
         </div>
+
+        <div class="field tax-box">
+          <label class="check-row">
+            <input type="checkbox" id="taxEnabled" name="taxEnabled">
+            <span>${L.taxEnabled}</span>
+          </label>
+          <small class="form-note">${L.taxHint}</small>
+          <div class="tax-fields" id="taxFields" hidden>
+            ${field(L.vatNumber, "vatNumber", "text", "300000000000003", 'maxlength="15" inputmode="numeric"')}
+            <small class="form-note">${L.vatHint}</small>
+            ${field(L.taxRate, "taxRate", "number", "15", 'min="0" max="100" step="0.01"')}
+          </div>
+        </div>
+
         <div class="field">
           <label for="logoFile">${L.logo}</label>
           <div id="logoPreview"></div>
@@ -104,9 +135,19 @@ export async function show(user) {
     $("#" + key).value = profile[key] || "";
   });
 
+  $("#taxEnabled").checked = !!profile.taxEnabled;
+  $("#vatNumber").value = profile.vatNumber || "";
+  $("#taxRate").value = profile.taxRate != null ? profile.taxRate : 15;
+  toggleTaxFields();
+  $("#taxEnabled").onchange = toggleTaxFields;
+
   showLogo();
   $("#logoFile").onchange = chooseLogo;
   $("#profileForm").onsubmit = saveProfile;
+}
+
+function toggleTaxFields() {
+  $("#taxFields").hidden = !$("#taxEnabled").checked;
 }
 
 function showLogo() {
@@ -176,18 +217,42 @@ async function saveProfile(event) {
     return;
   }
 
-  await setDoc(doc(db, "profiles", currentUser.uid), {
+  const taxEnabled = values.taxEnabled === "on";
+  const vatNumber = normalizePhone(values.vatNumber || "");
+  const taxRate = values.taxRate === "" ? 15 : Number(values.taxRate);
+
+  if (taxEnabled) {
+    if (!/^3\d{13}3$/.test(vatNumber)) {
+      showToast(L.vatError);
+      return;
+    }
+    if (!(taxRate >= 0 && taxRate <= 100)) {
+      showToast(L.rateError);
+      return;
+    }
+  }
+
+  const data = {
     businessName: values.businessName.trim(),
     ownerName: values.ownerName.trim(),
     phone: normalizePhone(values.phone),
     email: values.email.trim(),
     address: values.address.trim(),
     paymentNote: values.paymentNote.trim(),
+    taxEnabled: taxEnabled,
+    vatNumber: vatNumber,
+    taxRate: taxRate,
     logo: logoData,
     logoWidth: logoWidth,
     logoHeight: logoHeight,
     userId: currentUser.uid
-  });
+  };
 
-  showToast(L.saved);
+  try {
+    await setDoc(doc(db, "profiles", currentUser.uid), data);
+    profile = data;
+    showToast(L.saved);
+  } catch (error) {
+    showToast(error.message);
+  }
 }

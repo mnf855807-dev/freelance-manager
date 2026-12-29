@@ -153,6 +153,7 @@ function formHtml(editing) {
   const clientOptions = clients.map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join("");
   const methodOptions = Object.keys(L.methods).map((key) => `<option value="${key}">${L.methods[key]}</option>`).join("");
   const noProjects = projects.length === 0;
+  const taxOn = !!profile.taxEnabled;
 
   return `
     <section class="panel doc-form">
@@ -221,11 +222,11 @@ function formHtml(editing) {
 
         <div class="doc-totals">
           <div class="doc-total-box"><span>${L.subtotal}</span><strong id="subAmount">0.00</strong></div>
-          <div class="field">
+          <div class="field" ${taxOn ? "" : "hidden"}>
             <label for="taxRate">${L.taxRate}</label>
             <input id="taxRate" name="taxRate" type="number" min="0" max="100" step="0.01" value="0">
           </div>
-          <div class="doc-total-box"><span>${L.tax}</span><strong id="taxAmount">0.00</strong></div>
+          <div class="doc-total-box" ${taxOn ? "" : "hidden"}><span>${L.tax}</span><strong id="taxAmount">0.00</strong></div>
           <div class="doc-total-box"><span>${L.total}</span><strong id="totalAmount">0.00</strong></div>
         </div>
 
@@ -396,6 +397,10 @@ function setupForm(editing) {
     $("#invoiceMethod").value = editing.method || "Cash";
     $("#taxRate").value = editing.taxRate || 0;
     $("#pdfNow").onclick = () => downloadPdf(editing);
+  }
+
+  if (!editing && profile.taxEnabled) {
+    $("#taxRate").value = profile.taxRate != null ? profile.taxRate : 15;
   }
 
   recalc();
