@@ -658,3 +658,37 @@ main { max-width: 1540px; margin: 0 auto; padding: 34px var(--page-padding) 42px
     grid-template-columns: 1fr;
   }
 }
+.voucher-head,
+.voucher-line {
+  display: grid;
+  grid-template-columns: 1.3fr 1.3fr 1.3fr 1fr 40px;
+  gap: 12px;
+  align-items: center;
+}
+
+.voucher-head {
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.voucher-line {
+  margin-bottom: 10px;
+}
+
+@media (max-width: 900px) {
+  .voucher-head {
+    display: none;
+  }
+
+  .voucher-line {
+    grid-template-columns: 1fr;
+    padding-bottom: 12px;
+    border-bottom: 1px dashed var(--border);
+  }
+}
