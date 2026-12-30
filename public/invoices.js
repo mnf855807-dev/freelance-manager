@@ -14,6 +14,7 @@ import {
   $, t, lang, icon, escapeHtml, number, moneyText, dateText, badge, empty,
   heading, showToast, userName, totalOf, addressLines
 } from "./shell.js";
+import { openWhatsapp } from "./whatsapp.js";
 
 const text = {
   en: {
@@ -80,6 +81,20 @@ const text = {
   }
 };
 const L = text[lang];
+
+const W = lang === "ar"
+  ? {
+      noClient: "يرجى التأكد من وجود عميل لهذه الفاتورة.",
+      button: "واتساب",
+      message: (name, code, project, total, due, business) =>
+        "مرحباً " + name + "،\nفاتورتكم رقم " + code + " عن مشروع \"" + project + "\"\nالإجمالي: " + total + "\nتاريخ الاستحقاق: " + due + "\nمرفق ملف الفاتورة. شكراً لكم.\n" + business
+    }
+  : {
+      noClient: "Please make sure this invoice has a client.",
+      button: "WhatsApp",
+      message: (name, code, project, total, due, business) =>
+        "Hello " + name + ",\nYour invoice " + code + " for \"" + project + "\"\nTotal: " + total + "\nDue date: " + due + "\nThe invoice PDF is attached. Thank you.\n" + business
+    };
 
 let currentUser;
 let clients = [];
@@ -327,6 +342,7 @@ function showPage() {
         <td>
           <div class="actions">
             <button class="button ghost small" data-action="pdf" data-id="${inv.id}">${t("pdf")}</button>
+            <button class="button ghost small" data-action="whatsapp" data-id="${inv.id}">${W.button}</button>
             <button class="button ghost small" data-action="toggle" data-id="${inv.id}">${t(isPaid ? "markUnpaid" : "markPaid")}</button>
             <button class="button ghost small" data-action="edit" data-id="${inv.id}">${t("edit")}</button>
             <button class="button ghost small danger" data-action="delete" data-id="${inv.id}" aria-label="${t("delete")}">${icon("trash", 15)}</button>
@@ -510,6 +526,11 @@ async function handleAction(action, id) {
     return;
   }
 
+  if (action === "whatsapp") {
+    sendInvoice(inv);
+    return;
+  }
+
   if (action === "edit") {
     editingId = id;
     showPage();
@@ -594,6 +615,24 @@ async function saveInvoice(event) {
   } catch (error) {
     showToast(error.message);
   }
+}
+
+function sendInvoice(inv) {
+  const project = projects.find((p) => p.id === inv.projectId);
+  const client = project ? clients.find((c) => c.id === project.clientId) : null;
+
+  if (!client) {
+    showToast(W.noClient);
+    return;
+  }
+
+  downloadPdf(inv);
+
+  const business = profile.businessName || userName(currentUser);
+  openWhatsapp(
+    client.phone,
+    W.message(client.name, invoiceCode(inv), project.title, moneyText(totalOfInvoice(inv)), dateText(inv.dueDate), business)
+  );
 }
 
 function downloadPdf(inv) {

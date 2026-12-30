@@ -15,6 +15,7 @@ import {
   heading, showToast, userName, totalOf, addressLines
 } from "./shell.js";
 import { clientCode, numberClients } from "./numbers.js";
+import { openWhatsapp } from "./whatsapp.js";
 
 const text = {
   en: {
@@ -101,6 +102,18 @@ const text = {
   }
 };
 const L = text[lang];
+
+const W = lang === "ar"
+  ? {
+      button: "واتساب",
+      message: (name, code, total, date, business) =>
+        "مرحباً " + name + "،\nتم استلام مبلغ " + total + " بتاريخ " + date + " (سند القبض " + code + ").\nمرفق ملف السند. شكراً لكم.\n" + business
+    }
+  : {
+      button: "WhatsApp",
+      message: (name, code, total, date, business) =>
+        "Hello " + name + ",\nWe received " + total + " on " + date + " (receipt voucher " + code + ").\nThe voucher PDF is attached. Thank you.\n" + business
+    };
 
 const methodNames = lang === "ar"
   ? { "Cash": "نقداً", "Bank transfer": "تحويل بنكي", "Card": "بطاقة", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "أخرى" }
@@ -267,6 +280,7 @@ function showPage() {
         <td>
           <div class="actions">
             <button class="button ghost small" data-action="pdf" data-key="${v.key}">${t("pdf")}</button>
+            ${new Set(v.lines.map((r) => r.clientId)).size === 1 ? `<button class="button ghost small" data-action="whatsapp" data-key="${v.key}">${W.button}</button>` : ""}
             <button class="button ghost small danger" data-action="delete" data-key="${v.key}" aria-label="${t("delete")}">${icon("trash", 15)}</button>
           </div>
         </td>
@@ -554,6 +568,11 @@ async function handleAction(action, key) {
     return;
   }
 
+  if (action === "whatsapp") {
+    sendVoucher(v);
+    return;
+  }
+
   const linked = v.lines.some((r) => r.invoiceId);
   if (!confirm(linked ? L.deleteLinked : L.deleteOne)) return;
 
@@ -571,7 +590,17 @@ async function handleAction(action, key) {
   }
 }
 
-function downloadVoucher(v) {
+function sendVoucher(v) {
+    const client = clients.find((c) => c.id === v.lines[0].clientId);
+    if (!client) return;
+  
+    downloadVoucher(v);
+  
+    const business = profile.businessName || userName(currentUser);
+    openWhatsapp(client.phone, W.message(client.name, receiptCode(v.no), moneyText(v.total), v.date, business));
+  }
+  
+  function downloadVoucher(v) {
   const { jsPDF } = window.jspdf;
   const pdf = new jsPDF();
 

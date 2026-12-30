@@ -13,6 +13,7 @@ import {
 } from "./shell.js";
 import { clientCode, numberClients } from "./numbers.js";
 import { buildLedger } from "./ledger.js";
+import { openWhatsapp } from "./whatsapp.js";
 
 const text = {
   en: {
@@ -77,6 +78,18 @@ const text = {
   }
 };
 const L = text[lang];
+
+const W = lang === "ar"
+  ? {
+      button: "إرسال واتساب",
+      message: (name, business, debit, credit, balance) =>
+        "مرحباً " + name + "،\nهذا كشف حسابكم لدى " + business + ":\nإجمالي المدين: " + debit + "\nإجمالي الدائن: " + credit + "\nالرصيد: " + balance + "\nمرفق ملف كشف الحساب. شكراً لكم."
+    }
+  : {
+      button: "Send on WhatsApp",
+      message: (name, business, debit, credit, balance) =>
+        "Hello " + name + ",\nHere is your account statement from " + business + ":\nTotal debit: " + debit + "\nTotal credit: " + credit + "\nBalance: " + balance + "\nThe statement PDF is attached. Thank you."
+    };
 
 const partialLabel = lang === "ar" ? "جزئي" : "Partial";
 
@@ -267,6 +280,7 @@ function showClient(client, projects, invoices) {
       </div>
       <div class="heading-actions">
         <button class="button primary" id="statementPdf" type="button">${icon("file", 16)} ${L.download}</button>
+        <button class="button" id="statementWhatsapp" type="button">${W.button}</button>
       </div>
     </div>
 
@@ -301,6 +315,19 @@ function showClient(client, projects, invoices) {
   `;
 
   $("#statementPdf").onclick = () => downloadStatement(client, projects, invoices);
+  $("#statementWhatsapp").onclick = () => sendStatement(client, projects, invoices);
+}
+
+function sendStatement(client, projects, invoices) {
+  downloadStatement(client, projects, invoices);
+
+  const ledger = buildLedger(projects, invoices, receipts);
+  const business = profile.businessName || userName(currentUser);
+
+  openWhatsapp(
+    client.phone,
+    W.message(client.name, business, moneyText(ledger.debit), moneyText(ledger.credit), moneyText(ledger.balance))
+  );
 }
 
 function localToday() {

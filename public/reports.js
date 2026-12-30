@@ -9,10 +9,11 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   $, t, lang, icon, escapeHtml, number, money, moneyText, dateText, badge,
-  empty, heading, userName, totalOf, progressOf, addressLines
+  empty, heading, userName, totalOf, progressOf, addressLines, showToast
 } from "./shell.js";
 import { clientCode, numberClients } from "./numbers.js";
 import { buildLedger } from "./ledger.js";
+import { openWhatsapp } from "./whatsapp.js";
 
 const text = {
   en: {
@@ -135,6 +136,22 @@ const text = {
   }
 };
 const L = text[lang];
+
+const W = lang === "ar"
+  ? {
+      button: "إرسال واتساب",
+      noClient: "يرجى التأكد من وجود عميل لهذا التقرير.",
+      allDates: "كل التواريخ",
+      message: (name, business, scope, period, debit, credit, balance) =>
+        "مرحباً " + name + "،\nهذا كشف حسابكم لدى " + business + scope + ":\nالفترة: " + period + "\nإجمالي المدين: " + debit + "\nإجمالي الدائن: " + credit + "\nالرصيد: " + balance + "\nمرفق ملف الكشف. شكراً لكم."
+    }
+  : {
+      button: "Send on WhatsApp",
+      noClient: "Please make sure this report has a client.",
+      allDates: "all dates",
+      message: (name, business, scope, period, debit, credit, balance) =>
+        "Hello " + name + ",\nHere is your account statement from " + business + scope + ":\nPeriod: " + period + "\nTotal debit: " + debit + "\nTotal credit: " + credit + "\nBalance: " + balance + "\nThe statement PDF is attached. Thank you."
+    };
 
 const methodNames = lang === "ar"
   ? { "Cash": "نقداً", "Bank transfer": "تحويل بنكي", "Card": "بطاقة", "STC Pay": "STC Pay", "Apple Pay": "Apple Pay", "Other": "أخرى" }
@@ -556,6 +573,7 @@ function clientView() {
   return {
     controls,
     body: ledgerCards(ledger) + ledgerSection(ledger),
+    whatsapp: () => sendLedger(client, ledger, null),
     pdf: () => downloadLedger({
       title: "CLIENT REPORT",
       label: "REPORT FOR  " + clientCode(client),
@@ -611,6 +629,7 @@ function projectView() {
   return {
     controls,
     body: info + ledgerCards(ledger) + ledgerSection(ledger),
+    whatsapp: () => sendLedger(clients.find((c) => c.id === project.clientId), ledger, project),
     pdf: () => downloadLedger({
       title: "PROJECT REPORT",
       label: "REPORT FOR PROJECT",
@@ -653,7 +672,10 @@ function showPage() {
         ${view.controls}
         <div class="field">
           <label>&nbsp;</label>
-          <button class="button primary" id="reportPdf" type="button" ${view.pdf ? "" : "disabled"}>${icon("file", 16)} ${L.download}</button>
+          <div class="doc-actions">
+            <button class="button primary" id="reportPdf" type="button" ${view.pdf ? "" : "disabled"}>${icon("file", 16)} ${L.download}</button>
+            ${view.whatsapp ? `<button class="button" id="reportWhatsapp" type="button">${W.button}</button>` : ""}
+          </div>
         </div>
       </div>
     </section>
@@ -669,6 +691,13 @@ function showPage() {
   bind("ledgerTo", (value) => { to = value; });
 
   if (view.pdf) $("#reportPdf").onclick = view.pdf;
+
+  if (view.whatsapp) {
+    $("#reportWhatsapp").onclick = () => {
+      view.pdf();
+      view.whatsapp();
+    };
+  }
 }
 
 function bind(id, setter) {
@@ -681,7 +710,23 @@ function bind(id, setter) {
   };
 }
 
-function drawHeader(pdf, title, line1, line2) {
+function sendLedger(client, ledger, project) {
+    if (!client) {
+      showToast(W.noClient);
+      return;
+    }
+  
+    const business = profile.businessName || userName(currentUser);
+    const period = from || to ? (from || "...") + " → " + (to || localToday()) : W.allDates;
+    const scope = project ? (lang === "ar" ? " (مشروع " + project.title + ")" : " (project " + project.title + ")") : "";
+  
+    openWhatsapp(
+      client.phone,
+      W.message(client.name, business, scope, period, moneyText(ledger.debit), moneyText(ledger.credit), moneyText(ledger.closing))
+    );
+  }
+  
+  function drawHeader(pdf, title, line1, line2) {
   const purple = [98, 91, 246];
 
   pdf.setFillColor(...purple);
