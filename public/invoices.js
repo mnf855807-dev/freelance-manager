@@ -133,6 +133,54 @@ function invoiceCode(inv) {
   return "INV-" + inv.id.slice(0, 4).toUpperCase();
 }
 
+function issuedAtFor(date, editing) {
+  if (editing && editing.issuedAt && editing.issuedAt.slice(0, 10) === date) return editing.issuedAt;
+  return date + "T" + new Date().toISOString().slice(11, 19) + "Z";
+}
+
+function utf8Bytes(value) {
+  return Array.from(new TextEncoder().encode(String(value)));
+}
+
+function tlv(tag, value) {
+  const bytes = utf8Bytes(value);
+  return [tag, bytes.length, ...bytes];
+}
+
+// Saudi tax invoice QR: 5 fields (seller, VAT number, time, total, VAT), TLV, Base64
+function qrPayload(inv, sellerName, total, tax) {
+  const issued = inv.issuedAt || ((inv.issueDate || localDate()) + "T00:00:00Z");
+  const bytes = [
+    ...tlv(1, sellerName),
+    ...tlv(2, profile.vatNumber),
+    ...tlv(3, issued),
+    ...tlv(4, total.toFixed(2)),
+    ...tlv(5, tax.toFixed(2))
+  ];
+  return btoa(String.fromCharCode(...bytes));
+}
+
+function drawQr(pdf, data, x, y, size) {
+  const qr = window.qrcode(0, "M");
+  qr.addData(data);
+  qr.make();
+
+  const count = qr.getModuleCount();
+  const cell = size / count;
+
+  pdf.setFillColor(255, 255, 255);
+  pdf.rect(x - 2, y - 2, size + 4, size + 4, "F");
+  pdf.setFillColor(0, 0, 0);
+
+  for (let row = 0; row < count; row++) {
+    for (let col = 0; col < count; col++) {
+      if (qr.isDark(row, col)) {
+        pdf.rect(x + col * cell, y + row * cell, cell + 0.05, cell + 0.05, "F");
+      }
+    }
+  }
+}
+
 function totalOfInvoice(inv) {
   return inv.total != null ? Number(inv.total) : Number(inv.amount);
 }
@@ -526,6 +574,8 @@ async function saveInvoice(event) {
     dueDate: values.dueDate,
     type: values.type,
     method: values.method,
+    issuedAt: issuedAtFor(values.issueDate, editing),
+    taxInvoice: profile.taxEnabled ? true : !!(editing && editing.taxInvoice),
     status: status
   };
 
@@ -559,6 +609,7 @@ function downloadPdf(inv) {
   const total = totalOfInvoice(inv);
   const issued = inv.issueDate || localDate();
   const typeText = inv.type === "Cash" ? "Cash invoice" : "Credit invoice";
+  const taxInvoice = !!inv.taxInvoice && !!profile.vatNumber;
 
   const businessName = profile.businessName || userName(currentUser);
   const contactEmail = profile.email || currentUser.email;
@@ -587,7 +638,7 @@ function downloadPdf(inv) {
   pdf.setTextColor(255, 255, 255);
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(26);
-  pdf.text("INVOICE", titleX, 28);
+  pdf.text(taxInvoice ? "TAX INVOICE" : "INVOICE", titleX, 28);
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(11);
   pdf.text("#" + invoiceNo, 190, 20, { align: "right" });
@@ -609,13 +660,16 @@ function downloadPdf(inv) {
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(10);
   pdf.setTextColor(...gray);
-  const clientLines = client ? [client.phone, client.email, addressLines(client).join(", ")].filter(Boolean) : [];
+  const clientLines = client
+    ? [client.phone, client.email, taxInvoice && client.vatNumber ? "VAT No: " + client.vatNumber : "", addressLines(client).join(", ")].filter(Boolean)
+    : [];
   pdf.text(pdf.splitTextToSize(clientLines.join("\n"), 90), 20, 78);
 
   const fromLines = [];
   if (profile.businessName && profile.ownerName) fromLines.push(profile.ownerName);
   if (profile.phone) fromLines.push(profile.phone);
   fromLines.push(contactEmail);
+  if (taxInvoice) fromLines.push("VAT No: " + profile.vatNumber);
   if (profile.address) fromLines.push(...pdf.splitTextToSize(profile.address, 70));
   pdf.text(fromLines, 120, 78);
 
@@ -629,15 +683,15 @@ function downloadPdf(inv) {
   boxes.forEach((box, i) => {
     const x = 20 + i * 59;
     pdf.setFillColor(243, 244, 248);
-    pdf.roundedRect(x, 96, 52, 22, 3, 3, "F");
+    pdf.roundedRect(x, 102, 52, 22, 3, 3, "F");
     pdf.setFont("helvetica", "normal");
     pdf.setFontSize(8);
     pdf.setTextColor(...gray);
-    pdf.text(box[0], x + 5, 104);
+    pdf.text(box[0], x + 5, 110);
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(12);
     pdf.setTextColor(...box[2]);
-    pdf.text(box[1], x + 5, 112);
+    pdf.text(box[1], x + 5, 118);
   });
 
   // Table
@@ -663,6 +717,7 @@ function downloadPdf(inv) {
 
   // Payment method (left) and totals (right)
   let ty = lineY + 12;
+  const totalsY = ty;
 
   if (inv.method) {
     pdf.setFont("helvetica", "normal");
@@ -703,6 +758,11 @@ function downloadPdf(inv) {
   pdf.setFontSize(12);
   pdf.text(isPaid ? "0.00 SAR" : total.toFixed(2) + " SAR", 186, ty + 10, { align: "right" });
   ty += 30;
+
+  // QR code (tax invoices)
+  if (taxInvoice) {
+    drawQr(pdf, qrPayload(inv, businessName, total, tax), 22, totalsY + 16, 32);
+  }
 
   // Payment details
   if (profile.paymentNote && ty < 245) {
